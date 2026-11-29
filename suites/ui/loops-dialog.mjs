@@ -1,15 +1,19 @@
-// Browser scenarios for the Loop node (CONTNM-180), part 2: condition dialog , visuals , run display .
+// Browser scenarios for the Loop node, part 2: condition dialog, visuals, run display, theme, mouse input.
 //
-// Run (workbench with the loop changes serving; platform from `make up` or a local stack on 8080/8083):
-//   WORKBENCH_URL=http://127.0.0.1:3003 SHOT_DIR=/path/to/screenshots node suites/ui/loops-dialog.mjs
-//   ONLY=visual|dialog|shapes|run|design|dragout|mouse|r5theme  select one scenario. Env: see lib.mjs. Test data lives in a temp workspace systest-<runId>-loops-*.
+// Run (workbench with the loop changes serving; platform from `make up` or a local stack on 8080/8083; streaming proxy in front, see proxy.mjs):
+//   WORKBENCH_URL=http://127.0.0.1:3013 PASSTHROUGH=1 SHOT_DIR=/abs/path/to/screenshots node suites/ui/loops-dialog.mjs
+// Env: see lib.mjs; KEEP=1 keeps the temp workspace; DIRS=<comma list of right,below,left,above> limits the drag-out scenario.
+// A real run of every scenario takes about 16 minutes. Test data lives in a temp workspace docker/example-workflows/.ui-test-tmp/systest-<runId>-loops-*.
+//   ONLY=<comma list> of: visual, run, status-contrast, shapes, dialog, design, dragout, collapse, mouse, payload, r5edges, r5resize, r5theme
+//   (no ONLY = all of them, in that order; an unknown name exits 1).
 import fs from 'node:fs';
 import path from 'node:path';
-import { drag, API, flags, launch, record, results, shot, sleep, makeWorkspace, openWorkflow, canvasNodes, zoomOut, readCwf, dblclick, openFile } from './lib.mjs';
+import { drag, API, flags, launch, record, shot, sleep, makeWorkspace, removeWorkspace, openWorkflow, canvasNodes, zoomOut, dblclick, setTheme, runScenarios, finishSuite, widenLoop, FULL_HEADER_LOOP_WIDTH } from './lib.mjs';
 
 const runId = Date.now().toString(36);
 const ws = makeWorkspace(runId);
-const EX = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../docker/example-workflows/test.cwf');
+process.on('exit', () => { if (!process.env.KEEP) removeWorkspace(ws); });
+const EX = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../fixtures/test-workflows/test.cwf');
 const ex = JSON.parse(fs.readFileSync(EX, 'utf8'));
 const clone = (x) => JSON.parse(JSON.stringify(x));
 // The Loop node descriptor comes from the running platform's node explorer (nothing is read from /tmp).
@@ -310,7 +314,6 @@ async function runAndView(name, wf, shotName) {
     let txt = ''; const seen = [];
     for (let i = 0; i < 150; i++) {
       await sleep(i < 20 ? 400 : 1500);
-      if (!process.env.PASSTHROUGH && i > 50 && seen.length && /Iteration \d+ of/i.test(seen[seen.length - 1]) && name === 'run40.cwf') break; // live stream is buffered by the test proxy; stop waiting
       txt = await page.evaluate(() => { const Ls = [...document.querySelectorAll('[data-testid^="loop-node-"]')]; return Ls.length ? Ls[Ls.length - 1].innerText.replace(/\s+/g, ' ') : ''; });
       if (txt && seen[seen.length - 1] !== txt) { seen.push(txt); if (/Iteration \d+ of/i.test(txt) && !globalThis.__shotRunning) { globalThis.__shotRunning = true; await shot(page, shotName + '-running'); } }
       if (/Finished after|Stopped at|Failed|Skipped|No node/i.test(txt) && !/Iteration \d+ of/i.test(txt)) break;
@@ -336,9 +339,10 @@ async function runAndView(name, wf, shotName) {
       const hit = (r) => mem && r.width > 0 && r.x < mem.x + mem.w && r.x + r.width > mem.x && r.y < mem.y + mem.h && r.y + r.height > mem.y;
       const overlapping = mem ? leaves.filter((e) => hit(e.getBoundingClientRect())).map((e) => e.innerText.trim().slice(0, 40)) : [];
       const st = leaves.find((e) => /Stopped at|Finished after|Iteration \d+ of/.test(e.innerText)); const sr = st?.getBoundingClientRect();
-      const chips = L ? [...L.querySelectorAll('.loop-variable-chip')] : []; const ch = chips.map((e) => Math.round(e.getBoundingClientRect().height));
       const loopRect = rect(L);
-      return { overlapping, statusFull: st ? st.scrollWidth <= st.clientWidth + 1 && st.innerText.length > 5 : null, statusText: st?.innerText ?? null, chipCount: chips.length, chipMaxH: Math.max(0, ...ch), chipRowsY: (() => { const ys = chips.map((e) => e.getBoundingClientRect().y); return ys.length && Math.max(...ys) - Math.min(...ys) < 8 ? 1 : 2; })(), chipScroll: (() => { const r = L?.querySelector('.loop-variable-chips'); return r && { sw: r.scrollWidth, cw: r.clientWidth, ox: getComputedStyle(r).overflowX, tab: r.tabIndex }; })(), loopRect, boxes, memberStatus, loopText: L?.innerText.replace(/\n+/g, ' '), loopCls: L?.className, loopBg: L && getComputedStyle(L).borderColor, nodes, tabs: [...document.querySelectorAll('.lm-TabBar-tabLabel')].map((e) => e.innerText) };
+      const gaugeEl = [...document.querySelectorAll('[role="meter"][aria-label="Workflow history events used"]')].filter((e) => e.getBoundingClientRect().width > 0).pop();
+      const gauge = gaugeEl && { now: Number(gaugeEl.getAttribute('aria-valuenow')), text: gaugeEl.innerText.trim() };
+      return { overlapping, statusFull: st ? st.scrollWidth <= st.clientWidth + 1 && st.innerText.length > 5 : null, statusText: st?.innerText ?? null, gauge, loopRect, boxes, memberStatus, loopText: L?.innerText.replace(/\n+/g, ' '), loopCls: L?.className, loopBg: L && getComputedStyle(L).borderColor, nodes, tabs: [...document.querySelectorAll('.lm-TabBar-tabLabel')].map((e) => e.innerText) };
     });
     console.log('VIEWER', name, JSON.stringify(info));
     return { info, errs, notif, seen };
@@ -354,8 +358,8 @@ async function scenarioRunView() {
   record('Loop', 'run viewer: a loop that really iterated (3 iterations, limit, stop-with-warning) shows a Warning status and "Stopped at the limit of 3 iterations"', /Warning/.test(r.info.loopText || '') && /limit of 3 iterations/.test(r.info.loopText || ''), JSON.stringify(r.info.loopText));
   record('Loop', 'run viewer: the loop was actually executed (not "Skipped"/"No node inside the loop could run")', !/Skipped|No node inside/i.test(r.info.loopText || ''), JSON.stringify(r.info.loopText));
   record('Loop', 'run viewer: the loop member displays its last-iteration Success status', !!r.info.memberStatus?.visible && /node-status--success/.test(r.info.memberStatus.bodyClass) && /Success/i.test(r.info.memberStatus.badgeText || r.info.memberStatus.text), JSON.stringify(r.info.memberStatus));
-  record('Loop', 'viewer variable chips are compact (one row, each < 40 px tall)', r.info.chipCount > 0 ? r.info.chipRowsY === 1 && r.info.chipMaxH <= 44 : true, JSON.stringify({ scroll: r.info.chipScroll, n: r.info.chipCount, rows: r.info.chipRowsY, maxH: r.info.chipMaxH }));
-  record('Loop', 'loop header, status, and chips do not overlap the member; status is not clipped', r.info.overlapping.length === 0 && r.info.statusFull !== false, JSON.stringify({ overlapping: r.info.overlapping, status: r.info.statusText, full: r.info.statusFull }));
+  record('Loop', 'run viewer: the workflow history gauge is shown with a 0-100 % value', !!r.info.gauge && r.info.gauge.now >= 0 && r.info.gauge.now <= 100 && /^\d+%$/.test(r.info.gauge.text), JSON.stringify(r.info.gauge));
+  record('Loop', 'loop header and status text do not overlap the member; status is not clipped', r.info.overlapping.length === 0 && r.info.statusFull !== false, JSON.stringify({ overlapping: r.info.overlapping, status: r.info.statusText, full: r.info.statusFull }));
   const bx = r.info.boxes;
   record('Loop', 'run viewer: the expanded loop box still contains its member (member rect inside loop rect)', !!bx.loop && !!bx.member && bx.member.x >= bx.loop.x - 2 && bx.member.y >= bx.loop.y - 2 && bx.member.x + bx.member.w <= bx.loop.x + bx.loop.w + 2 && bx.member.y + bx.member.h <= bx.loop.y + bx.loop.h + 2, JSON.stringify(bx));
   // long loop: try to catch the running state (Iteration k of N)
@@ -363,19 +367,17 @@ async function scenarioRunView() {
   globalThis.__shotRunning = false;
   r = await runAndView('run40.cwf', w40, '90b-run-40-iterations'); errs.push(...r.errs);
   record('Loop', 'run viewer: running state "Iteration <k> of 40" is visible while a 40-iteration loop runs (polled every 0.4 s)', r.seen.some((t) => /Iteration \d+ of 40/i.test(t)), JSON.stringify(r.seen.map((t) => t.replace(/conditionalSplitterNode_m1\.\w+ = \S+ ?/g, '').slice(0, 120))));
-  if (process.env.PASSTHROUGH) record('Loop', 'a long (40-iteration) run reaches its final status in the live viewer (streaming proxy): Warning + "Stopped at the limit of 40 iterations"', /Warning/.test(r.info.loopText || '') && /limit of 40 iterations/.test(r.info.loopText || ''), JSON.stringify((r.info.loopText || '').slice(-90)));
-  // (without PASSTHROUGH=1 the buffering test proxy keeps the viewer at its first snapshot)
+  record('Loop', 'a long (40-iteration) run reaches its final status in the live viewer (needs the streaming proxy): Warning + "Stopped at the limit of 40 iterations"', /Warning/.test(r.info.loopText || '') && /limit of 40 iterations/.test(r.info.loopText || ''), JSON.stringify((r.info.loopText || '').slice(-90)));
   // 1 iteration: condition false after iteration 1
   const w1 = build(`vars["${prefix}.executionStatus"] != "SUCCESS"`, { maxIterations: 5, check: 'after' });
   r = await runAndView('run1.cwf', w1, '91-run-1-iteration'); errs.push(...r.errs);
   record('Loop', 'run viewer: a loop that stops after 1 iteration is shown as finished (status colour/label, iteration text)', /Success/.test(r.info.loopText || '') && /Finished after 1 iteration(?!s)/.test(r.info.loopText || ''), JSON.stringify(r.info.loopText));
-  // collapsed loop stays collapsed in the viewer
+  // a collapsed loop stays collapsed in the viewer: the member is not drawn and the box says how many nodes it hides (the expand control is an icon, not text)
   const wc = build(`vars["${prefix}.executionStatus"] != "SUCCESS"`, { maxIterations: 5, check: 'after' });
   wc.nodes.find((n) => n.type === 'Loop').data.collapsed = true;
   r = await runAndView('runc.cwf', wc, '92-run-collapsed'); errs.push(...r.errs);
-  const hidden = !r.info.nodes.some((n) => n.id === 'm1') && /▸ ?expand/i.test(r.info.loopText || '');
-  record('Loop', 'run viewer: a collapsed loop stays collapsed (member not shown)', hidden, JSON.stringify(r.info.nodes.map((n) => n.id)));
-  errs.push(...await runStatusContrast());
+  const hidden = !r.info.nodes.some((n) => n.id === 'm1') && /\d+ nodes? inside/.test(r.info.loopText || '');
+  record('Loop', 'run viewer: a collapsed loop stays collapsed (member not shown, the box shows "<n> nodes inside")', hidden, JSON.stringify({ nodes: r.info.nodes.map((n) => n.id), loopText: r.info.loopText }));
   return errs;
 }
 
@@ -551,8 +553,11 @@ async function scenarioDesign() {
           depth: [...e.classList].find((name) => name.startsWith('loop-nesting-depth-')),
           background: getComputedStyle(e).backgroundColor,
           borderWidth: getComputedStyle(e).borderWidth,
+          borderStyle: getComputedStyle(e).borderTopStyle,
         })));
-        record('Design', 'three nested Loops render in depth order with low-alpha tint and stronger dashed borders', depths.length === 3 && depths.every((entry, index) => entry.depth === `loop-nesting-depth-${index}`), JSON.stringify(depths));
+        const alphaOf = (c) => { const m = String(c).match(/(?:,|\/)\s*([\d.]+)\s*\)$/); return m ? Number(m[1]) : 1; };
+        record('Design', 'three nested Loops render in depth order (loop-nesting-depth-0/1/2) with distinct low-alpha tints and dashed borders',
+          depths.length === 3 && depths.every((entry, index) => entry.depth === `loop-nesting-depth-${index}` && entry.borderStyle === 'dashed' && alphaOf(entry.background) < 0.5) && new Set(depths.map((d) => d.background)).size === 3, JSON.stringify(depths));
       }
       const wr = await page.evaluate(() => [...document.querySelectorAll('.react-flow__node-Loop')].map((w) => { const b = w.querySelector('[data-testid^="loop-node-"]'); const a = w.getBoundingClientRect(), c = b.getBoundingClientRect(); return { id: w.dataset.id, wrapper: [Math.round(a.x), Math.round(a.y), Math.round(a.width), Math.round(a.height)], box: [Math.round(c.x), Math.round(c.y), Math.round(c.width), Math.round(c.height)] }; }));
       console.log('WRAPPER-VS-BOX', tag, JSON.stringify(wr));
@@ -599,57 +604,33 @@ async function scenarioPayload() {
   for (const n of wf.nodes) { delete n.selected; delete n.dragging; delete n.positionAbsolute; }
   write('pl.cwf', wf);
   let { browser, page, errs: e } = await launch(); errs.push(...e);
-  const bad = [];
-  page.on('response', (r) => { if (/workflow\/validate/.test(r.url) && r.status >= 400) bad.push(r.status); });
+  const seenValidate = [];
+  page.on('response', (r) => { if (/workflow\/validate/.test(r.url())) seenValidate.push(r.status()); });
   try {
     await openWorkflow(page, ws, 'pl.cwf'); await zoomOut(page, 1);
     await page.waitForSelector('[data-testid="loop-settings-button"]'); await sleep(1000);
     await page.evaluate(() => document.querySelector('[data-testid="loop-settings-button"]').click()); await sleep(5000);
     const st = await stateOf(page); await shot(page, '120-payload-no-selected');
-    record('Loop', 'validate payload: nodes without selected/dragging/positionAbsolute still validate ("Condition is valid.", no 4xx)', st.status.some((x) => /Condition is valid/.test(x)) && bad.length === 0, JSON.stringify({ status: st.status, bad }));
+    record('Loop', 'validate payload: nodes without selected/dragging/positionAbsolute still validate ("Condition is valid.", the validate call was made and answered without a 4xx)',
+      st.status.some((x) => /Condition is valid/.test(x)) && seenValidate.length > 0 && seenValidate.every((s) => s < 400), JSON.stringify({ status: st.status, validateStatuses: seenValidate }));
   } finally { await browser.close(); }
-  write('badge.cwf', build('vars["a"].exists(x, x > 1) && size(vars["b"]) > 2'));
+  // A header narrower than ~700 css px hides the CEL-only badge on purpose, so these loops are made wide.
+  const widenLoopOf = (w) => { widenLoop(w.nodes.find((n) => n.type === 'Loop'), FULL_HEADER_LOOP_WIDTH, 320); return w; };
+  write('badge.cwf', widenLoopOf(build('vars["a"].exists(x, x > 1) && size(vars["b"]) > 2')));
   ({ browser, page, errs: e } = await launch()); errs.push(...e);
   try {
     await openWorkflow(page, ws, 'badge.cwf'); await zoomOut(page, 1); await sleep(1500);
     const b = await page.evaluate(() => { const e = document.querySelector('[data-testid="loop-cel-only-badge"]'); const r = e?.getBoundingClientRect(); return e && { text: e.innerText, w: r.width, h: r.height }; });
     await shot(page, '121-cel-only-badge');
     record('Loop', 'canvas Loop shows the CEL-only badge for a CEL-only condition', !!b && /CEL/i.test(b.text) && b.w > 0, JSON.stringify(b));
-    write('nobadge.cwf', build('vars["hasMore"] == true'));
+    write('nobadge.cwf', widenLoopOf(build('vars["hasMore"] == true')));
   } finally { await browser.close(); }
   ({ browser, page, errs: e } = await launch()); errs.push(...e);
   try {
     await openWorkflow(page, ws, 'nobadge.cwf'); await zoomOut(page, 1); await sleep(1000);
-    record('Loop', 'builder-representable condition has no CEL-only badge', !(await page.$('[data-testid="loop-cel-only-badge"]')));
+    const chip = await page.evaluate(() => !!document.querySelector('[data-testid^="loop-node-"] .loop-condition-chip')); // proves the wide header does show the condition, so the missing badge is meaningful
+    record('Loop', 'builder-representable condition has no CEL-only badge (on a loop wide enough to show it)', chip && !(await page.$('[data-testid="loop-cel-only-badge"]')), `conditionChipShown=${chip}`);
   } finally { await browser.close(); }
-  return errs;
-}
-
-/**  probe: where does a double-click open the settings dialog? */
-async function scenarioDbl() {
-  const errs = [];
-  const spots = { 'body-bottom-right': [0.85, 0.9], 'body-bottom-left': [0.1, 0.9], 'body-top-right': [0.9, 0.3], 'header-empty': [0.55, 0.06], 'body-middle-left': [0.08, 0.5] };
-  for (const [name, [fx, fy]] of Object.entries(spots)) {
-    write('dbl.cwf', build('vars["hasMore"] == true'));
-    const { browser, page, errs: e } = await launch(); errs.push(...e);
-    try {
-      await openWorkflow(page, ws, 'dbl.cwf'); await zoomOut(page, 1);
-      const Lb = await loopBox(page);
-      await page.mouse.move(Lb.x + Lb.w * fx, Lb.y + Lb.h * fy); await page.mouse.click(Lb.x + Lb.w * fx, Lb.y + Lb.h * fy, { count: 2 }); await sleep(4000);
-      const st = await stateOf(page);
-      record('Loop', `double-click on ${name} opens the dialog`, !!st.dialog);
-    } finally { await browser.close(); }
-  }
-  { // synthetic dblclick event on the loop body element
-    write('dbl.cwf', build('vars["hasMore"] == true'));
-    const { browser, page, errs: e } = await launch(); errs.push(...e);
-    try {
-      await openWorkflow(page, ws, 'dbl.cwf'); await zoomOut(page, 1);
-      await page.evaluate(() => { const el = document.querySelector('[data-testid^="loop-node-"]'); const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: r.x + r.width * 0.85, clientY: r.y + r.height * 0.9, detail: 2 })); });
-      await sleep(4000); const st = await stateOf(page);
-      record('Loop', 'synthetic double-click event on the Loop element opens the dialog', !!st.dialog);
-    } finally { await browser.close(); }
-  }
   return errs;
 }
 
@@ -676,7 +657,7 @@ const hasDialog = (page) => page.evaluate(() => !!document.querySelector('[role=
 const closeDialog = async (page) => { await page.keyboard.press('Escape'); await sleep(600); await page.evaluate(() => [...document.querySelectorAll('[role="dialog"] button, .MuiDialog-root button')].find((b) => /CANCEL|CLOSE/i.test(b.innerText))?.click()); await sleep(800); };
 const nodeRect = async (page, id) => (await canvasNodes(page)).find((n) => n.id === id);
 
-/** Round 5: REAL mouse input. Double-click on ordinary nodes and on the Loop header/body, single click selection, node drag, drag-out trace. */
+/** REAL mouse input. Double-click on ordinary nodes and on the Loop header/body, single click selection, node drag, drag-out trace. */
 async function scenarioMouse() {
   const errs = [];
   write('mouse.cwf', build('vars["hasMore"] == true'));
@@ -685,11 +666,9 @@ async function scenarioMouse() {
     await openWorkflow(page, ws, 'mouse.cwf'); await zoomOut(page, 1);
     // single click selects
     let S = await nodeRect(page, 'seed');
-    if (!process.env.NOCLICK) { await page.mouse.click(S.cx, S.cy); await sleep(600); }
-    if (!process.env.NOCLICK) {
-      const sel = await page.evaluate(() => document.querySelector('.react-flow__node[data-id="seed"]').classList.contains('selected'));
-      record('Loop', 'real single click selects an ordinary node', sel);
-    }
+    await page.mouse.click(S.cx, S.cy); await sleep(600);
+    const sel = await page.evaluate(() => document.querySelector('.react-flow__node[data-id="seed"]').classList.contains('selected'));
+    record('Loop', 'real single click selects an ordinary node', sel);
     // drag moves
     await page.mouse.move(S.cx, S.cy); await page.mouse.down(); await page.mouse.move(S.cx + 4, S.cy + 4, { steps: 2 }); await page.mouse.move(S.cx - 40, S.cy + 100, { steps: 15 });
     await page.mouse.up(); await sleep(900);
@@ -704,8 +683,8 @@ async function scenarioMouse() {
       record('Loop', `REAL double-click on ordinary node ${id} opens its settings dialog`, d);
       if (d) await closeDialog(page);
     }
-    // loop header/body
-    const spots = { 'header-empty': [0.55, 0.06], 'body-bottom-right': [0.85, 0.9], 'body-middle-left': [0.08, 0.6] };
+    // loop header/body: a real double click anywhere on the Loop opens the dialog (the Loop tells a double click from two clicks by click count)
+    const spots = { 'header-empty': [0.55, 0.06], 'body-bottom-right': [0.85, 0.9], 'body-bottom-left': [0.1, 0.9], 'body-top-right': [0.9, 0.3], 'body-middle-left': [0.08, 0.6] };
     for (const [name, [fx, fy]] of Object.entries(spots)) {
       const Lb = await loopBox(page);
       const x = Lb.x + Lb.w * fx, y = Lb.y + Lb.h * fy;
@@ -726,7 +705,7 @@ async function scenarioMouse() {
   return errs;
 }
 
-/** Round 5: is the seed->m1 wire painted above the Loop box where they overlap? (elementsFromPoint order) */
+/** Is the seed->m1 wire painted above the Loop box where they overlap? (elementsFromPoint order) */
 const wireOnTop = (page) => page.evaluate(() => {
   const e = [...document.querySelectorAll('.react-flow__edge')].find((x) => /seeddata-m1data/.test(x.getAttribute('data-testid') || x.id)); if (!e) return { err: 'no edge' };
   const p = e.querySelector('path'); const lr = document.querySelector('.react-flow__node-Loop').getBoundingClientRect(); const len = p.getTotalLength(); const m = p.getScreenCTM(); let tested = 0, above = 0, firstOver = [];
@@ -782,7 +761,7 @@ async function scenarioR5Edges() {
   return errs;
 }
 
-/** Round 5: resize grab areas (24px corners / 10px edges), cursors, overlap with gear/expand, real drag resize; style computed values. */
+/** Resize grab areas (24px corners / 10px edges), cursors, overlap with gear/expand, real drag resize. */
 async function scenarioR5Resize() {
   const errs = [];
   write('r5r.cwf', build('vars["hasMore"] == true'));
@@ -793,7 +772,6 @@ async function scenarioR5Resize() {
     await page.mouse.click(Lb.x + Lb.w * 0.55, Lb.y + Lb.h * 0.06); await sleep(600);
     const ctrls = await page.evaluate(() => [...document.querySelectorAll('.react-flow__node-Loop .react-flow__resize-control')].map((c) => { const r = c.getBoundingClientRect(); return { cls: c.className.replace('react-flow__resize-control', '').trim(), x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), cursor: getComputedStyle(c).cursor, bg: getComputedStyle(c).backgroundColor, op: getComputedStyle(c).opacity }; }));
     console.log('RESIZE-CTRLS', JSON.stringify(ctrls));
-    const z = (await page.evaluate(() => { const l = document.querySelector('.react-flow__node-Loop').getBoundingClientRect(); const el = document.querySelector('[data-testid^="loop-node-"]').getBoundingClientRect(); return l.width / 520; }));
     // cursor at probe points (distance in CSS px from the visible corner/edge, outside and inside)
     const probe = async (x, y) => page.evaluate(([x, y]) => { const el = document.elementFromPoint(x, y); return el ? { cls: String(el.className?.baseVal ?? el.className).slice(0, 60), cursor: getComputedStyle(el).cursor } : null; }, [x, y]);
     const pts = { 'bottom-right +8 outside': [Lb.x + Lb.w + 8, Lb.y + Lb.h + 8], 'bottom-right 12 inside': [Lb.x + Lb.w - 12, Lb.y + Lb.h - 12], 'bottom-left 12 inside': [Lb.x + 12, Lb.y + Lb.h - 12], 'top-left 12 inside': [Lb.x + 12, Lb.y + 12], 'right edge 4 inside': [Lb.x + Lb.w - 4, Lb.y + Lb.h * 0.5], 'bottom edge 4 inside': [Lb.x + Lb.w * 0.5, Lb.y + Lb.h - 4], 'left edge 4 inside': [Lb.x + 4, Lb.y + Lb.h * 0.5], 'top edge 3 inside': [Lb.x + Lb.w * 0.3, Lb.y + 3] };
@@ -826,29 +804,7 @@ async function scenarioR5Resize() {
   return errs;
 }
 
-/** Round 5: computed styles for the design comparison (expanded, collapsed, nested). */
-async function scenarioR5Style() {
-  const errs = [];
-  for (const [name, wf, tag] of [['s-c.cwf', buildRich(true), 'collapsed'], ['s-e.cwf', buildRich(false), 'expanded'], ['s-n.cwf', buildNested(), 'nested']]) {
-    write(name, wf);
-    const { browser, page, errs: e } = await launch(); errs.push(...e);
-    try {
-      await openWorkflow(page, ws, name); await page.click('.react-flow__controls-fitview').catch(() => {}); await sleep(1500);
-      await shot(page, `170-style-${tag}`);
-      const st = await page.evaluate(() => [...document.querySelectorAll('[data-testid^="loop-node-"]')].map((el) => {
-        const g = (sel) => { const x = el.querySelector(sel); if (!x) return null; const c = getComputedStyle(x); return { text: x.innerText?.slice(0, 40), font: c.fontFamily.slice(0, 40), weight: c.fontWeight, size: c.fontSize, border: c.border, radius: c.borderRadius, bg: c.backgroundColor, color: c.color, overflow: c.overflow, textOverflow: c.textOverflow, w: Math.round(x.getBoundingClientRect().width), sw: x.scrollWidth, cw: x.clientWidth }; };
-        const c = getComputedStyle(el); const tids = [...el.querySelectorAll('[data-testid]')].map((x) => x.dataset.testid);
-        const label = [...el.querySelectorAll('*')].find((x) => x.children.length === 0 && /^LOOP$/i.test(x.innerText?.trim()));
-        const lc = label && getComputedStyle(label);
-        return { id: el.dataset.testid, bg: c.backgroundColor, border: c.border, radius: c.borderRadius, h: Math.round(el.getBoundingClientRect().height), tids, label: lc && { font: lc.fontFamily.slice(0, 50), weight: lc.fontWeight, color: lc.color, size: lc.fontSize }, pill: g('.loop-condition-chip'), toggle: g('[data-testid="loop-collapse-toggle"]'), gear: g('[data-testid="loop-settings-button"]') };
-      }));
-      console.log('STYLE', tag, JSON.stringify(st, null, 1));
-    } finally { await browser.close(); }
-  }
-  return errs;
-}
-
-/** Round 5: Theia theme variables in the query builder: dark, then switch the colour theme to Light and screenshot again. */
+/** Theia theme variables in the query builder: dark, then switch the colour theme to Light and screenshot again. */
 async function scenarioR5Theme() {
   const errs = [];
   write('r5t.cwf', build('vars["hasMore"] == true'));
@@ -856,45 +812,38 @@ async function scenarioR5Theme() {
   try {
     await openWorkflow(page, ws, 'r5t.cwf'); await zoomOut(page, 1);
     const grab = () => page.evaluate(() => { const d = document.querySelector('[role="dialog"]'); const q = (s) => d.querySelector(s); const css = (el) => el && (({ backgroundColor, color, borderColor }) => ({ backgroundColor, color, borderColor }))(getComputedStyle(el)); return { dialogBg: css(d.querySelector('.MuiDialog-paper') || d), group: css(q('.ruleGroup')), rule: css(q('.rule')), select: css(q('.rule select')), input: css(q('.rule input')), button: css(q('.ruleGroup button')), theme: document.body.className.slice(0, 80), bodyBg: getComputedStyle(document.body).backgroundColor }; });
-    const setTheme = async (name) => { await page.keyboard.press('F1'); await sleep(800); await page.keyboard.type('Preferences: Color Theme'); await sleep(900); await page.keyboard.press('Enter'); await sleep(1500); await page.keyboard.type(name); await sleep(900); await page.keyboard.press('Enter'); await sleep(2500); };
-    await setTheme('Continuum (Dark)');
+    await setTheme(page, 'Continuum (Dark)');
     await openDialog(page); await sleep(1500);
     const dark = await grab(); console.log('THEME-DARK', JSON.stringify(dark)); await shot(page, '180-builder-dark');
     await clickCancel(page); await sleep(800);
-    await setTheme('Light (Theia)');
+    await setTheme(page, 'Light (Theia)');
     await openDialog(page); await sleep(1500);
     const light = await grab(); console.log('THEME-LIGHT', JSON.stringify(light)); await shot(page, '181-builder-light');
     await clickCancel(page); await sleep(800);
-    await setTheme('Continuum (Dark)'); await sleep(3000); // restore the workbench's persisted theme
+    await setTheme(page, 'Continuum (Dark)'); await sleep(3000); // restore the workbench's persisted theme
     console.log('THEME-RESTORED', await page.evaluate(() => document.body.className));
-    record('Theme', 'the builder follows the Theia colour theme (dialog/group/input colours differ between dark and light, no hard-coded white/black blocks)', JSON.stringify(dark.rule?.backgroundColor) !== JSON.stringify(light.rule?.backgroundColor) || JSON.stringify(dark.group) !== JSON.stringify(light.group), 'see THEME-DARK/LIGHT');
+    const white = 'rgb(255, 255, 255)'; const black = 'rgb(0, 0, 0)';
+    const blocks = (g) => [g.dialogBg, g.group, g.rule, g.select, g.input].filter(Boolean).map((c) => c.backgroundColor);
+    record('Theme', 'the builder follows the Theia colour theme: dialog and rule backgrounds differ between Continuum Dark and Light', dark.dialogBg?.backgroundColor !== light.dialogBg?.backgroundColor && dark.rule?.backgroundColor !== light.rule?.backgroundColor, JSON.stringify({ dark: blocks(dark), light: blocks(light) }));
+    record('Theme', 'dark theme: no hard-coded white block in the builder (dialog, group, rule, select, input)', blocks(dark).length > 0 && !blocks(dark).includes(white), JSON.stringify(blocks(dark)));
+    record('Theme', 'light theme: no hard-coded black block in the builder (dialog, group, rule, select, input)', blocks(light).length > 0 && !blocks(light).includes(black), JSON.stringify(blocks(light)));
   } finally { await browser.close(); }
   return errs;
 }
 
-const only = process.env.ONLY;
-try {
-  if (only === 'probe') { write('pr.cwf', build('vars["hasMore"] == true')); const { browser, page } = await launch(); await openWorkflow(page, ws, 'pr.cwf'); await zoomOut(page, 1); const S = await nodeRect(page, 'seed');
-    const ev = []; await page.exposeFunction('logEv', (t) => ev.push(t)); await page.evaluate(() => { for (const t of ['click', 'dblclick', 'mousedown']) document.addEventListener(t, (e) => window.logEv(t + ' detail=' + e.detail + ' target=' + (e.target.className?.baseVal ?? e.target.className)), true); });
-    await page.mouse.move(S.cx, S.cy); if (process.env.V === 'A') await page.mouse.click(S.cx, S.cy, { count: 2 }); else if (process.env.V === 'B') await page.mouse.click(S.cx, S.cy, { count: 2 }); else { await page.mouse.down(); await page.mouse.up(); await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 }); } await sleep(3000);
-    console.log('EVENTS', JSON.stringify(ev)); console.log('DIALOGS', await page.evaluate(() => [...document.querySelectorAll('[role=dialog],.MuiDialog-root,.MuiModal-root,.MuiDrawer-root')].map((e) => e.className + ' ' + e.innerText.slice(0, 80)))); await shot(page, '153-probe'); await browser.close(); }
-  if (only === 'r5edges') (await scenarioR5Edges()).slice(0, 5).forEach((x) => console.log('  ', x));
-  if (only === 'r5resize') (await scenarioR5Resize()).slice(0, 5).forEach((x) => console.log('  ', x));
-  if (only === 'r5style') (await scenarioR5Style()).slice(0, 5).forEach((x) => console.log('  ', x));
-  if (only === 'r5theme') (await scenarioR5Theme()).slice(0, 5).forEach((x) => console.log('  ', x));
-  if (only === 'mouse') { const e = await scenarioMouse(); e.slice(0, 5).forEach((x) => console.log('  ', x)); }
-  const all = [];
-  if (!only || only === 'visual') all.push(...await scenarioVisual());
-  if (only === 'payload') all.push(...await scenarioPayload());
-  if (only === 'dbl') all.push(...await scenarioDbl());
-  if (only === 'collapse') all.push(...await scenarioCollapse());
-  if (only === 'dragout') all.push(...await scenarioDragOut());
-  if (only === 'design') all.push(...await scenarioDesign());
-  if (only === 'status-contrast') all.push(...await runStatusContrast());
-  if (!only || only === 'run') all.push(...await scenarioRunView());
-  if (!only || only === 'shapes') all.push(...await scenarioShapes());
-  if (!only || only === 'dialog') { all.push(...await scenarioDialog()); }
-  console.log('errors:', all.length); all.slice(0, 8).forEach((e) => console.log('  ', e));
-} catch (e) { console.log('SCENARIO ERROR', e.stack); record('-', 'scenario crashed', false, e.message); }
-finally { if (!process.env.KEEP) fs.rmSync(ws, { recursive: true, force: true }); }
-process.exit(results.some((r) => !r.ok) ? 1 : 0);
+await runScenarios('loops-dialog', [
+  { name: 'visual', run: scenarioVisual },
+  { name: 'run', run: scenarioRunView },
+  { name: 'status-contrast', run: runStatusContrast },
+  { name: 'shapes', run: scenarioShapes },
+  { name: 'dialog', run: scenarioDialog },
+  { name: 'design', run: scenarioDesign },
+  { name: 'dragout', run: scenarioDragOut },
+  { name: 'collapse', run: scenarioCollapse },
+  { name: 'mouse', run: scenarioMouse },
+  { name: 'payload', run: scenarioPayload },
+  { name: 'r5edges', run: scenarioR5Edges },
+  { name: 'r5resize', run: scenarioR5Resize },
+  { name: 'r5theme', run: scenarioR5Theme }, // last: it switches the persisted Theia colour theme (and restores Continuum Dark)
+]);
+finishSuite('loops-dialog');

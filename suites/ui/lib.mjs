@@ -2,16 +2,23 @@
 //
 // Env: WORKBENCH_URL (default http://127.0.0.1:3002), API_SERVER_URL (default http://127.0.0.1:8080),
 // CREDENTIALS_URL (default http://127.0.0.1:8083), PUPPETEER_PATH (module dir of puppeteer),
-// SHOT_DIR (where screenshots go; default ./screenshots).
+// SHOT_DIR (where screenshots go; default ./screenshots), PASSTHROUGH=1 (the workbench already sits behind proxy.mjs),
+// ONLY=<scenario>[,<scenario>...] (one suite; an unknown name is an error), NETLOG=<regex> (log matching API responses, NETFULL=1 for full bodies).
 //
-// The workbench reaches the platform through same-origin paths `/api-server/...` and `/credentials-server/...`
-// (an ingress rewrites them in a real deployment). A bare `theia start` has no such proxy, so `launch` answers
+// The workbench reaches the platform through same-origin paths `/api-server/...` and `/credentials-manager/...`
+// (an ingress or the compose nginx rewrites them in a real deployment). A bare `theia start` has no such proxy, so `launch` answers
 // those paths itself by forwarding them to the stack from `make up` (request interception in the test browser only;
 // nothing in the product is touched).
+//
+// Every suite runs its scenarios through `runScenarios` and ends with `finishSuite`. They give all suites the same
+// strict ONLY handling and fail a scenario whose browser logged an unexpected console error or HTTP 4xx/5xx
+// (the allow-list is in browser-errors.mjs).
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { resolveOnly } from './only.mjs';
+import { isDuplicateOfHttpEntry, unexpectedBrowserErrors } from './browser-errors.mjs';
+import { toWorkbenchPath, uiTmpRoot, WORKBENCH_WORKSPACE_ROOT } from './workspace.mjs';
 
 export const WORKBENCH_URL = process.env.WORKBENCH_URL || 'http://127.0.0.1:3002';
 export const API = process.env.API_SERVER_URL || 'http://127.0.0.1:8080';
@@ -30,16 +37,29 @@ export function record(ac, name, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${ac}  ${name}${detail ? '  -- ' + detail : ''}`);
 }
 
-/** Start a headless browser with the platform proxy; collects console errors and failed requests in `errs`. */
-export async function launch() {
+/** Console errors and error responses of every browser launched during the current scenario; `recordBrowserErrors` turns them into one check. */
+const sessionErrors = [];
+
+/**
+ * Start a headless browser with the platform proxy. Console errors, uncaught page errors and HTTP 4xx/5xx responses are
+ * collected in `errs` and in the scenario's error check. `allow` lists patterns for errors this browser provokes on purpose.
+ */
+export async function launch({ allow = [] } = {}) {
   const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'], defaultViewport: { width: 1700, height: 1000 } });
   const page = await browser.newPage();
   const errs = [];
-  page.on('pageerror', (e) => errs.push('pageerror ' + e.message.split('\n')[0].slice(0, 200)));
+  const note = (msg) => { errs.push(msg); sessionErrors.push({ msg, allow }); };
+  page.on('pageerror', (e) => note('pageerror ' + e.message.split('\n')[0].slice(0, 200)));
   page.on('console', (m) => {
-    if (m.type() === 'error') errs.push('console ' + m.text().split('\n')[0].slice(0, 200));
+    const text = m.text().split('\n')[0].slice(0, 200);
+    if (m.type() === 'error' && !isDuplicateOfHttpEntry(text)) note('console ' + text);
   });
-  page.on('response', (r) => { if (r.status() >= 400 && !r.url().includes('favicon')) errs.push(`http ${r.status()} ${r.request().method()} ${r.url().slice(0, 140)}`); });
+  page.on('response', (r) => {
+    if (r.status() < 400) return;
+    // The validation outage a scenario simulates (flags.failValidate) is not an error of the workbench.
+    if (flags.failValidate && r.status() === 503 && /validat/i.test(r.url())) return;
+    note(`http ${r.status()} ${r.request().method()} ${r.url().slice(0, 140)}`);
+  });
   if (process.env.NETLOG) page.on('response', async (r) => { if (new RegExp(process.env.NETLOG, 'i').test(r.url())) console.log('NET', r.status(), r.request().method(), r.url(), (await r.text().catch(() => '')).slice(0, 300), '| REQ', (process.env.NETFULL ? (r.request().postData() || '') : (r.request().postData() || '').slice(0, 200))); });
   const wb = new URL(WORKBENCH_URL);
   await page.setRequestInterception(true);
@@ -49,7 +69,7 @@ export async function launch() {
       return req.respond({ status: 503, body: 'unavailable' });
     }
     if (process.env.PASSTHROUGH) return req.continue();
-    const m = u.pathname.match(/^\/(api-server|credentials-server)(\/.*)$/);
+    const m = u.pathname.match(/^\/(api-server|credentials-manager)(\/.*)$/);
     if (!m || u.host !== wb.host) return req.continue();
     const target = (m[1] === 'api-server' ? API : CRED) + m[2] + u.search;
     try {
@@ -67,13 +87,111 @@ export async function launch() {
 
 export const shot = (page, name) => page.screenshot({ path: path.join(SHOT_DIR, name + '.png') });
 
-export function makeWorkspace(runId) {
-  return fs.mkdtempSync(path.join(os.tmpdir(), `systest-${runId}-loops-`));
+/** Turn the errors collected since the last call into one check named after `scope`, then reset. */
+export function recordBrowserErrors(scope) {
+  const unexpected = sessionErrors.filter((e) => unexpectedBrowserErrors([e.msg], e.allow).length).map((e) => e.msg);
+  const counts = new Map();
+  for (const e of unexpected) counts.set(e, (counts.get(e) || 0) + 1);
+  record('Browser', `${scope}: no unexpected browser console errors or HTTP 4xx/5xx responses`, unexpected.length === 0,
+    [...counts].slice(0, 6).map(([e, n]) => `${n}x ${e}`).join(' | '));
+  sessionErrors.length = 0;
+}
+
+/**
+ * Run the scenarios selected by ONLY (comma list; an unknown name exits 1), in order. A scenario that throws is
+ * recorded as a failed check, and each scenario gets one browser-error check.
+ * @param {string} suite
+ * @param {{ name: string, run: () => Promise<unknown>, requires?: string[] }[]} scenarios
+ */
+export async function runScenarios(suite, scenarios) {
+  const { selected, error } = resolveOnly(process.env.ONLY, scenarios.map((s) => s.name), Object.fromEntries(scenarios.map((s) => [s.name, s.requires ?? []])));
+  if (error) { console.error(`${suite}: ${error}`); process.exit(1); }
+  const crashed = new Set();
+  for (const s of scenarios.filter((x) => selected.includes(x.name))) {
+    const brokenPrerequisite = (s.requires ?? []).find((name) => crashed.has(name));
+    if (brokenPrerequisite) {
+      record('Scenario', `${s.name} not run: its prerequisite scenario "${brokenPrerequisite}" crashed before producing the data it needs (see the "${brokenPrerequisite} crashed" failure above)`, false, '');
+      crashed.add(s.name);
+      continue;
+    }
+    sessionErrors.length = 0;
+    console.log(`--- ${suite}: ${s.name}`);
+    try { await s.run(); } catch (e) {
+      crashed.add(s.name);
+      record('Scenario', `${s.name} crashed`, false, String(e.stack || e).split('\n').slice(0, 3).join(' | '));
+    }
+    recordBrowserErrors(s.name);
+  }
+}
+
+/** Print the total and exit: 1 when a check failed or no check ran at all. */
+export function finishSuite(suite) {
+  const bad = results.filter((r) => !r.ok);
+  console.log(`\n${suite}: ${results.length - bad.length}/${results.length} passed`);
+  process.exit(bad.length || !results.length ? 1 : 0);
+}
+
+/** Loops narrower than about 700 css px drop the condition chip and the CEL-only badge from their header; a test that reads them must use a loop at least this wide. */
+export const FULL_HEADER_LOOP_WIDTH = 900;
+export function widenLoop(loop, width = FULL_HEADER_LOOP_WIDTH, height = loop.height) {
+  Object.assign(loop, { width, height, style: { ...(loop.style ?? {}), width, height } });
+  return loop;
+}
+
+/**
+ * Switch the Theia colour theme through the command palette (the user's path); resolves when <body> class changes.
+ * The theme is picked by clicking its row, not by typing its name: typing a filter into Theia's theme list makes Theia itself
+ * throw "Cannot read properties of undefined (reading 'id')" for every keystroke that leaves the list without an active item.
+ */
+export async function setTheme(page, label) {
+  const before = await page.evaluate(() => document.body.className);
+  await page.keyboard.press('F1'); await sleep(700);
+  await page.keyboard.type('Preferences: Color Theme'); await sleep(900);
+  await page.keyboard.press('Enter'); await sleep(1200);
+  const rows = await page.$$('.quick-input-list .monaco-list-row');
+  let clicked = false;
+  for (const r of rows) {
+    const t = await r.evaluate((e) => e.innerText.split('\n')[0].trim());
+    if (t.startsWith(label)) { const bx = await r.boundingBox(); await page.mouse.click(bx.x + 60, bx.y + bx.height / 2); clicked = true; break; }
+  }
+  if (!clicked) { await shot(page, 'x-theme-not-offered'); throw new Error('theme not offered: ' + label + ' rows=' + rows.length); }
+  await sleep(1500);
+  const after = await page.evaluate(() => document.body.className);
+  return { before, after, changed: before !== after };
+}
+
+/** Click a tab of the right-hand side bar by its label ("Node Explorer", "Workflow Runs"). */
+export async function openSideTab(page, label) {
+  const at = await page.evaluate((l) => {
+    const tab = [...document.querySelectorAll('.lm-TabBar-tab')].find((e) => {
+      const r = e.getBoundingClientRect();
+      return e.querySelector('.lm-TabBar-tabLabel')?.innerText.trim() === l && r.width > 0 && r.y + r.height < window.innerHeight - 40;
+    });
+    const r = tab?.getBoundingClientRect();
+    return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }, label);
+  if (!at) throw new Error(`side bar tab not found: ${label}`);
+  await page.mouse.click(at.x, at.y);
+}
+
+/** A fresh workspace under docker/example-workflows/.ui-test-tmp (the folder the compose workbench mounts), never under the host's /tmp. */
+export function makeWorkspace(runId, kind = 'loops') {
+  const root = uiTmpRoot();
+  fs.mkdirSync(root, { recursive: true });
+  return fs.mkdtempSync(path.join(root, `systest-${runId}-${kind}-`));
+}
+
+/** The path the workbench uses for a workspace made by `makeWorkspace` (the container path when the workbench runs in Docker). */
+export const workbenchPath = (hostDir) => toWorkbenchPath(hostDir);
+
+/** Delete a workspace; the workbench may have added root-owned files, so a failure is reported, not thrown. */
+export function removeWorkspace(dir) {
+  try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { console.warn(`could not remove ${dir}: ${e.message}`); }
 }
 
 /** Open the workspace folder, trust it, and open `file` (Ctrl+P) until the React Flow canvas shows. */
 export async function openWorkflow(page, dir, file) {
-  await page.goto(WORKBENCH_URL + '/#' + dir, { waitUntil: 'networkidle2', timeout: 90000 });
+  await page.goto(WORKBENCH_URL + '/#' + workbenchPath(dir), { waitUntil: 'networkidle2', timeout: 90000 });
   await sleep(6000);
   await page.evaluate(() => { [...document.querySelectorAll('button')].find((x) => x.innerText.includes('Yes, I trust'))?.click(); });
   await sleep(2500);
@@ -82,13 +200,17 @@ export async function openWorkflow(page, dir, file) {
   await page.keyboard.type(file);
   await sleep(1200);
   await page.keyboard.press('Enter');
-  await page.waitForSelector('.react-flow', { timeout: 40000 });
+  try {
+    await page.waitForSelector('.react-flow', { timeout: 40000 });
+  } catch (cause) {
+    throw new Error(`"${file}" did not open in the workbench at ${WORKBENCH_URL} (workspace ${workbenchPath(dir)}). The suites write their workflows to docker/example-workflows/.ui-test-tmp, which the workbench must see as ${WORKBENCH_WORKSPACE_ROOT}: a Docker workbench mounts that folder there; a workbench on the host needs WORKBENCH_WORKSPACE_ROOT=<absolute path of docker/example-workflows> (see the README, "Browser (UI) suites"). Cause: ${cause.message}`);
+  }
   await sleep(2500);
 }
 
 /** Open the Node Explorer (right side bar) and expand "Flow Control". */
 export async function openPalette(page) {
-  await page.mouse.click(1673, 108);
+  await openSideTab(page, 'Node Explorer');
   await sleep(2500);
   const h = await page.evaluateHandle(() => [...document.querySelectorAll('.theia-TreeNode')].find((e) => e.innerText.trim() === 'Flow Control'));
   const bx = await h.asElement().boundingBox();
