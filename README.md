@@ -2,7 +2,7 @@
 
 System, multi-tenant and load tests for [Project Continuum](https://github.com/projectcontinuum-org), written for [Grafana k6](https://k6.io). The tests are black-box: they call the platform's REST APIs on a running stack and never import platform code.
 
-> **Status:** early. `smoke`, `tenancy/isolation` and six API suites exist, and all pass against the docker-compose stack. The workbench, gateway and knime-scheduler suites, the load profiles and the per-feature tests are planned (see [Roadmap](#roadmap)).
+> **Status:** early. `smoke`, `tenancy/isolation` and six API suites exist, and all pass against the docker-compose stack. Three browser (Puppeteer) suites cover the workbench canvas; see [Browser (UI) suites](#browser-ui-suites). The gateway and knime-scheduler suites, the load profiles and the per-feature tests are planned (see [Roadmap](#roadmap)).
 
 ## What is tested
 
@@ -19,6 +19,8 @@ System, multi-tenant and load tests for [Project Continuum](https://github.com/p
 | `suites/api/cluster-manager.js` | workbench API: input validation (CONTNM-161), 404s, authorize, tenant scoping; with a cluster, the full create / suspend / resume / update / delete lifecycle | any check fails. Skips when the service is not reachable. |
 
 The isolation suite covers `/cancel`, `/terminate`, `/workflow-runs` (list, by id, distinct workflows), `/api/v1/data/...`, credentials and schedules.
+
+The browser suites under `suites/ui/` are listed in [Browser (UI) suites](#browser-ui-suites).
 
 ### Cluster-manager suite (optional)
 
@@ -55,7 +57,8 @@ Behaviour that is wrong today is reported, not failed. The suite asserts the sta
 
 - [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/) (macOS: `brew install k6`)
 - Docker with Compose, and roughly 6-8 GB of free RAM for the stack
-- Node 20+ (only for the unit tests of the helper code)
+- Node 20+ (for the unit tests of the helper code and the browser suites)
+- For the browser suites only: [Puppeteer](https://pptr.dev/) (`PUPPETEER_PATH`, see below) and a workbench serving the build under test
 
 ## Quick start
 
@@ -65,6 +68,7 @@ make up         # start the stack (infra, platform services, the feature-base wo
 make smoke      # about a minute
 make tenancy    # tenant isolation
 make api        # all six API suites
+make ui         # all browser suites (needs a workbench with the build under test; see the Makefile comment)
 make down       # stop the stack and delete its volumes
 ```
 
@@ -129,12 +133,59 @@ lib/           helpers shared by the suites
   metrics.js     custom k6 metrics
   util.js        pure helpers with no k6 imports (unit-tested)
 suites/        k6 scripts
-suites/ui/     Puppeteer browser scenarios (loops.mjs: canvas membership, live Loop resizing, visible resize controls, and exact real-mouse drop-position checks for all directions and over another node; edits are explicitly saved before `.cwf` readback. loops-dialog.mjs: condition dialog, builder shapes, real mouse click-then-drag, dark/light theme, and run viewer including member last-iteration status; ONLY=visual|dialog|shapes|run|design|dragout|mouse|r5theme|collapse|payload|dbl; canvas-theia-theme.mjs: canvas/nodes/loops/viewer/dialogs follow the Theia colour theme (ONLY=themefollow|scheme|dialogs|cel|runs; leaves the workbench on Continuum Dark); proxy.mjs: streaming reverse proxy on :3013 incl. /mqtt WebSocket, use with PASSTHROUGH=1 WORKBENCH_URL=http://127.0.0.1:3013 so the viewer gets live MQTT updates); run: WORKBENCH_URL=http://127.0.0.1:3002 SHOT_DIR=./screenshots node suites/ui/loops.mjs
+suites/ui/     Puppeteer browser suites for the workbench (see "Browser (UI) suites")
 fixtures/      workflow models posted to the api-server; test-workflows/ holds the tracked .cwf files the UI suites read (`make test-workflows`, also run by `make up`, copies them into the git-ignored docker/example-workflows/ that the workbench container mounts)
 test/          node unit tests for lib/util.js
 ```
 
 The workflow fixture is `AnomalyDetector.cwf` from the template repo (`CreateTable`, `AnomalyDetectorZScore`, `ConditionalSplitter`). It needs only the feature-base worker and no network access.
+
+## Browser (UI) suites
+
+Puppeteer scenarios that drive the real workbench in headless Chromium, in `suites/ui/` (plain Node ESM, not k6). They are not part of `make api`, `make smoke` or `make tenancy`.
+
+| Suite | What it checks |
+|---|---|
+| `loops.mjs` | Loop canvas membership, live Loop resizing, visible resize controls, exact real-mouse drop positions in every direction and over another node. Edits are saved through the workbench before the `.cwf` is read back. |
+| `loops-dialog.mjs` | The Loop condition dialog (CEL and builder, validation, shapes), real mouse click-then-drag, dark/light presentation, and a real iterating run in the run viewer, including a member's last-iteration status. |
+| `canvas-theia-theme.mjs` | The workflow canvas, nodes, loops, run viewer and dialogs follow the active Theia colour theme: live switching across six themes, nested-loop tints and contrast, run states from real runs, the CEL error border, independence from the OS colour scheme. |
+
+### Run them
+
+```bash
+make ui                                   # all three, one after another; fails if any failed
+node suites/ui/loops-dialog.mjs           # one suite (or: ONLY=<scenario> node suites/ui/<suite>.mjs)
+```
+
+What they need:
+
+- The stack from `make up`. The run-state checks also need the feature-base worker (it is part of `make up`).
+- A workbench serving the build under test. The default is `http://127.0.0.1:3002`, which is the Docker image and may be an older build. To test local changes, build the workbench, serve it (for example `theia start --port 3005`) and set `WORKBENCH_URL`.
+- For live run-viewer updates and the theme suite's run states, put the streaming proxy in front of the workbench. It forwards `/api-server`, `/credentials-server` and the `/mqtt` WebSocket:
+
+  ```bash
+  WORKBENCH_UPSTREAM=http://127.0.0.1:3005 PROXY_PORT=3013 node suites/ui/proxy.mjs
+  WORKBENCH_URL=http://127.0.0.1:3013 PASSTHROUGH=1 make ui
+  ```
+
+- Puppeteer. `PUPPETEER_PATH` defaults to the factory tools folder of the Project-Continuum workspace (`../../../.factory/tools/node_modules/puppeteer` relative to `suites/ui/`); set it elsewhere.
+
+| Variable | Meaning |
+|---|---|
+| `WORKBENCH_URL` | Workbench to test (default `http://127.0.0.1:3002`) |
+| `API_SERVER_URL`, `CREDENTIALS_URL` | Platform URLs (defaults `:8080`, `:8083`) |
+| `PASSTHROUGH` | Set to `1` when the workbench is behind the proxy |
+| `SHOT_DIR` | Where screenshots go (default `./screenshots`, git-ignored) |
+| `PUPPETEER_PATH` | Path to the `puppeteer` package |
+| `ONLY` | Comma-separated scenarios of one suite. `loops-dialog.mjs`: `visual`, `dialog`, `shapes`, `run`, `design`, `dragout`, `mouse`, `r5theme`, `collapse`, `payload`, `dbl`. `canvas-theia-theme.mjs`: `themefollow`, `scheme`, `dialogs`, `cel`, `runs`, `deep` |
+| `NETLOG` | Regex; logs matching API responses |
+
+### Test data
+
+- The suites read the tracked workflows in `fixtures/test-workflows/` (for example `test.cwf`) and build the rest in code. Each run uses a fresh temporary workspace (`systest-<runId>-*`) that is removed at the end.
+- The workbench container mounts the git-ignored `docker/example-workflows/` as its workspace. `make test-workflows` (also run by `make up`) copies the tracked fixtures into it. Do not edit or track files there.
+- `canvas-theia-theme.mjs` changes the workbench's persisted colour theme and ends on Continuum Dark.
+- Known gap: viewer Cancel through the proxy returns 406 (the same call straight to the api-server returns 204); the theme suite cancels via the API.
 
 ## Tests for the test code
 

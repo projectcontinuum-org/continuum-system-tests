@@ -444,68 +444,6 @@ async function scenarioBadge() {
   } finally { await browser.close(); }
 }
 
-/**  /  probe: a loop-free workflow edits normally and can be run; a looped one is submitted too. */
-async function scenarioRun() {
-  const mk = (withLoop) => {
-    const base = JSON.parse(fs.readFileSync(path.join(ws, 'reload.cwf'), 'utf8'));
-    return base;
-  };
-  const base = mk();
-  const plain = JSON.parse(JSON.stringify(base));
-  plain.nodes = plain.nodes.map((n) => { delete n.parentNode; delete n.extent; return n; });
-  plain.edges = [];
-  fs.writeFileSync(path.join(ws, 'plain.cwf'), JSON.stringify(plain));
-  const { browser, page, errs } = await launch();
-  try {
-    await openWorkflow(page, ws, 'plain.cwf');
-    const nodes = await canvasNodes(page);
-    console.log('PLAIN nodes', JSON.stringify(nodes.map((n) => [n.id, n.type, Math.round(n.w)])));
-    await shot(page, '60-plain');
-    const a = nodes[0], b = nodes[1];
-    const ok = await connect(page, a.id, 'high', b.id, 'data');
-    await sleep(1500);
-    const c = await readCwf(path.join(ws, 'plain.cwf'), (d) => d.edges.length > 0);
-    record('Loop', 'regression: a workflow without a loop still connects nodes and saves the edge', c.edges.length === 1, JSON.stringify(c.edges.map((e) => e.source + '>' + e.target)));
-    const runBtn = await page.evaluate(() => [...document.querySelectorAll('button')].filter((b) => /^\s*RUN/.test(b.innerText)).length);
-    console.log('RUN buttons', runBtn);
-    await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => /^\s*RUN/.test(b.innerText)).click());
-    await sleep(6000);
-    await shot(page, '61-plain-run');
-    console.log('AFTER RUN notifs', JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('.theia-notification-list-item')].map((e) => e.innerText.replace(/\s+/g, ' ')))));
-    console.log('RUNS PANEL', JSON.stringify(await page.evaluate(() => document.body.innerText.slice(-600))));
-    return { errs };
-  } finally { await browser.close(); }
-}
-
-async function scenarioLoopRun() {
-  fs.copyFileSync('/tmp/dbg/looprun.cwf', path.join(ws, 'looprun.cwf'));
-  const { browser, page, errs } = await launch();
-  try {
-    await openWorkflow(page, ws, 'looprun.cwf');
-    await zoomOut(page); await zoomOut(page);
-    await sleep(800);
-    await shot(page, '62-looprun-open');
-    await connect(page, '7', 'high', '8', 'data');
-    await sleep(1500);
-    await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => /^\s*RUN/.test(b.innerText)).click());
-    await sleep(5000);
-    await shot(page, '63-looprun-started');
-    await page.evaluate(() => { const b = [...document.querySelectorAll('.theia-notification-list-item button')].find((x) => /Open Viewer/.test(x.innerText)); if (b) b.click(); });
-    await sleep(8000);
-    await shot(page, '64-looprun-viewer');
-    const txt = await page.evaluate(() => [...document.querySelectorAll('[data-testid^="loop-node-"]')].map((e) => e.innerText.replace(/\s+/g, ' ')));
-    console.log('VIEWER loop text', JSON.stringify(txt));
-    console.log('tabs', JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('.lm-TabBar-tabLabel')].map((e) => e.innerText))));
-    return { errs };
-  } finally { await browser.close(); }
-}
-
-if (process.env.ONLY === 'looprun') { const r = await scenarioLoopRun(); process.exit(0); }
-if (process.env.ONLY === 'run') {
-  fs.copyFileSync('/tmp/dbg/two.cwf', path.join(ws, 'reload.cwf'));
-  const r = await scenarioRun(); r.errs.slice(0, 5).forEach((e) => console.log(e));
-  process.exit(0);
-}
 try {
   const s = await scenarioPaletteAndMembership();
   console.log('errors:', s.errs.length); s.errs.slice(0, 10).forEach((e) => console.log('  ', e));

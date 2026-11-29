@@ -1,4 +1,4 @@
-.PHONY: up test-workflows pull down logs ps smoke tenancy api cluster-manager up-cluster-manager down-cluster-manager load noisy test check
+.PHONY: up test-workflows ui pull down logs ps smoke tenancy api cluster-manager up-cluster-manager down-cluster-manager load noisy test check
 
 # Use the `docker compose` plugin when present, otherwise the standalone `docker-compose` binary (for example a
 # Homebrew install where the plugin directory is not registered in ~/.docker/config.json).
@@ -71,6 +71,16 @@ load:
 
 noisy:
 	./run.sh noisy
+
+# Browser suites under suites/ui/ (Puppeteer, plain Node), one after another; every suite runs and the target fails if any
+# failed. Needs the stack from `make up` plus a workbench serving the build under test (default http://127.0.0.1:3002).
+# For live run-viewer updates and the theme suite's run states, front the workbench with the streaming proxy first
+# (`WORKBENCH_UPSTREAM=<workbench url> PROXY_PORT=3013 node suites/ui/proxy.mjs`) and pass:
+#   WORKBENCH_URL=http://127.0.0.1:3013 PASSTHROUGH=1 make ui
+# Other env: SHOT_DIR (screenshots), PUPPETEER_PATH, ONLY=<scenario> (applies to every suite, so use it with `node` per suite).
+UI_SUITES = loops loops-dialog canvas-theia-theme
+ui:
+	@fail=0; for s in $(UI_SUITES); do echo "=== ui/$$s"; node suites/ui/$$s.mjs || fail=1; done; exit $$fail
 
 # Pure-JS unit tests for lib/util.js and a syntax check of every k6 script. Needs only node, not k6 or Docker.
 test:
