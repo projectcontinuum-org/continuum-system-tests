@@ -9,7 +9,7 @@ import { drag, API, flags, launch, record, results, shot, sleep, makeWorkspace, 
 
 const runId = Date.now().toString(36);
 const ws = makeWorkspace(runId);
-const EX = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../docker/example-workflows/test.cwf');
+const EX = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../fixtures/test-workflows/test.cwf');
 const ex = JSON.parse(fs.readFileSync(EX, 'utf8'));
 const clone = (x) => JSON.parse(JSON.stringify(x));
 // The Loop node descriptor comes from the running platform's node explorer (nothing is read from /tmp).

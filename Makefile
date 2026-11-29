@@ -1,4 +1,4 @@
-.PHONY: up pull down logs ps smoke tenancy api cluster-manager up-cluster-manager down-cluster-manager load noisy test check
+.PHONY: up test-workflows pull down logs ps smoke tenancy api cluster-manager up-cluster-manager down-cluster-manager load noisy test check
 
 # Use the `docker compose` plugin when present, otherwise the standalone `docker-compose` binary (for example a
 # Homebrew install where the plugin directory is not registered in ~/.docker/config.json).
@@ -10,8 +10,14 @@ SERVICES = postgresql temporal temporal-search-attributes-init mosquitto kafka1 
 	continuum-api-server continuum-orchestration-service continuum-message-bridge continuum-credentials-server \
 	continuum-feature-base
 
-up:
+up: test-workflows
 	$(COMPOSE) up -d --wait $(SERVICES)
+
+# The tracked test workflows live in fixtures/test-workflows/. The workbench container mounts the git-ignored
+# docker/example-workflows/ as its workspace, so copy them there before the stack (or a workbench) starts.
+test-workflows:
+	mkdir -p docker/example-workflows
+	cp fixtures/test-workflows/*.cwf docker/example-workflows/
 
 # Pull (or re-pull) the images for the services above without starting anything. Layers that were already
 # downloaded are reused, so this resumes after a failed pull (for example a full disk).

@@ -144,7 +144,7 @@ const API_LOOP = async () => {
   const res = await (await fetch(`${API}/api/v1/node-explorer/search?query=org.projectcontinuum.core.builtin.Loop`)).json();
   return res.flatMap((c) => c.children ?? []).find((c) => c.id === 'org.projectcontinuum.core.builtin.Loop')?.nodeInfo;
 };
-const EX = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../docker/example-workflows/test.cwf');
+const EX = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../fixtures/test-workflows/test.cwf');
 const ex = JSON.parse(fs.readFileSync(EX, 'utf8'));
 const loopInfo = await API_LOOP();
 if (!loopInfo) throw new Error('Loop node not registered in the node explorer');
