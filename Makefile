@@ -73,16 +73,22 @@ noisy:
 	./run.sh noisy
 
 # Browser suites under suites/ui/ (Puppeteer, plain Node), one after another; every suite runs and the target fails if any
-# failed. Needs the stack from `make up` plus a workbench serving the build under test (default http://127.0.0.1:3002).
-# For live run-viewer updates and the theme suite's run states, front the workbench with the streaming proxy first
-# (`WORKBENCH_UPSTREAM=<workbench url> PROXY_PORT=3013 node suites/ui/proxy.mjs`) and pass:
+# failed. A full run takes about 35 minutes. Needs the stack from `make up` (it does not start a workbench or nginx) plus a
+# workbench serving the build under test, so WORKBENCH_URL must be set (the default http://127.0.0.1:3002 is only the compose
+# nginx, which `make up` does not start). The suites write their temporary workflows to docker/example-workflows/.ui-test-tmp,
+# which the compose workbench mounts, so a Docker workbench needs nothing else; a workbench started on the host also needs
+# WORKBENCH_WORKSPACE_ROOT=<absolute path of docker/example-workflows>. For live run-viewer updates and the theme suite's run
+# states, front the workbench with
+# the streaming proxy first (`WORKBENCH_UPSTREAM=<workbench url> PROXY_PORT=3013 node suites/ui/proxy.mjs`) and pass:
 #   WORKBENCH_URL=http://127.0.0.1:3013 PASSTHROUGH=1 make ui
-# Other env: SHOT_DIR (screenshots), PUPPETEER_PATH, ONLY=<scenario> (applies to every suite, so use it with `node` per suite).
+# Other env: SHOT_DIR (screenshots), PUPPETEER_PATH. Node must be on PATH. ONLY=<scenario>[,<scenario>] selects scenarios of ONE suite,
+# so it is refused here; use `ONLY=<scenario> node suites/ui/<suite>.mjs`. The suites do not need `make test-workflows`.
 UI_SUITES = loops loops-dialog canvas-theia-theme
 ui:
+	@if [ -n "$$ONLY" ]; then echo "make ui: ONLY picks scenarios of one suite; run ONLY=$$ONLY node suites/ui/<suite>.mjs instead" >&2; exit 2; fi
 	@fail=0; for s in $(UI_SUITES); do echo "=== ui/$$s"; node suites/ui/$$s.mjs || fail=1; done; exit $$fail
 
-# Pure-JS unit tests for lib/util.js and a syntax check of every k6 script. Needs only node, not k6 or Docker.
+# Pure-JS unit tests for lib/ and suites/ui/ helpers, and a syntax check of every k6 script and browser suite. Needs only node, not k6 or Docker.
 test:
 	npm test
 

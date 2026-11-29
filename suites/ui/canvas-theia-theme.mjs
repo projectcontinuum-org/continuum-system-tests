@@ -3,8 +3,10 @@
 // Run (workbench WITH the theme changes serving; platform from `make up`; streaming proxy in front of the workbench, see proxy.mjs):
 //   WORKBENCH_URL=http://127.0.0.1:3013 PASSTHROUGH=1 SHOT_DIR=/abs/path/to/screenshots \
 //     PUPPETEER_PATH=/abs/path/to/node_modules/puppeteer node suites/ui/canvas-theia-theme.mjs
-// Env: see lib.mjs. ONLY=<comma list of themefollow,chrome,loops,hc,dialogs,runs,scheme> runs a subset. Needs Node 20+.
-// Test data lives in a fresh temp workspace `systest-<runId>-theme-*` that is removed at the end. Exit code 1 when any check fails.
+// Env: see lib.mjs. ONLY=<comma list of themefollow,scheme,dialogs,cel,runs,deep> runs a subset; an unknown name exits 1. Needs Node 20+.
+// Test data lives in a fresh temp workspace `docker/example-workflows/.ui-test-tmp/systest-<runId>-theme-*` that is removed at the end. Exit code 1 when any check fails.
+// A real run of the whole suite takes about 13 minutes. It changes the persisted Theia colour theme of the workbench under test
+// and ends on Continuum Dark.
 //
 // Covers: AC-6 (accent/selected border/canvas background follow Theia), AC-7 (live switch Dark/Light/Dark, no reload),
 // AC-8 (editor.background, not panel.background), AC-9 (run states), AC-10 (loop nesting tints), AC-11 (high contrast),
@@ -12,12 +14,10 @@
 // AC-15 (node shape, no minimap/background), AC-18 (independent of prefers-color-scheme).
 import fs from 'node:fs';
 import path from 'node:path';
-import { launch, record, results, shot, sleep, makeWorkspace, openWorkflow, API, WORKBENCH_URL } from './lib.mjs';
+import { launch, record, shot, sleep, makeWorkspace, removeWorkspace, workbenchPath, openWorkflow, openSideTab, setTheme, runScenarios, finishSuite, API, WORKBENCH_URL } from './lib.mjs';
 
 const runId = Date.now().toString(36);
-const ws = makeWorkspace(runId);
-const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
-const want = (n) => !ONLY.length || ONLY.includes(n);
+const ws = makeWorkspace(runId, 'theme');
 const clone = (x) => JSON.parse(JSON.stringify(x));
 
 export const THEMES = {
@@ -40,24 +40,6 @@ export function over(c, bg) { const C = parseRgb(c), B = parseRgb(bg); if (!C ||
 const usable = (c) => { const p = parseRgb(c); return !!p && p.a > 0; };
 
 // ---------------------------------------------------------------------------------------------------- page helpers
-/** Switch the Theia colour theme through the command palette (the user's path); resolves when <body> class changes. */
-export async function setTheme(page, label) {
-  const before = await page.evaluate(() => document.body.className);
-  await page.keyboard.press('F1'); await sleep(700);
-  await page.keyboard.type('Preferences: Color Theme'); await sleep(900);
-  await page.keyboard.press('Enter'); await sleep(1200);
-  const rows = await page.$$('.quick-input-list .monaco-list-row');
-  let clicked = false;
-  for (const r of rows) {
-    const t = await r.evaluate((e) => e.innerText.split('\n')[0].trim());
-    if (t.startsWith(label)) { const bx = await r.boundingBox(); await page.mouse.click(bx.x + 60, bx.y + bx.height / 2); clicked = true; break; }
-  }
-  if (!clicked) { await shot(page, 'x-theme-not-offered'); throw new Error('theme not offered: ' + label + ' rows=' + rows.length); }
-  await sleep(1500);
-  const after = await page.evaluate(() => document.body.className);
-  return { before, after, changed: before !== after };
-}
-
 /** Normalise any CSS colour to the browser's computed string. */
 const NORM = `(() => { const p = document.createElement('i'); document.body.appendChild(p); const f = (c) => { if (!c || !String(c).trim()) return ''; p.style.color = ''; p.style.color = String(c).trim(); const v = p.style.color ? getComputedStyle(p).color : 'INVALID(' + c + ')'; return v; }; return { f, done: () => p.remove() }; })()`;
 
@@ -291,13 +273,12 @@ async function scenarioThemeFollow() {
     // second browser: same themes, NO workflow opened -> IDE chrome baseline (nothing of the canvas widget mounted)
     await clickNode(page, 'plain');
     const s0 = await sample(page);
-    const note = (l) => l;
     for (const [n, ok, d] of checkMapping(s0)) record('AC-6', `Continuum Dark: ${n}`, ok, d);
     record('AC-6', 'Continuum Dark: no canvas/node element and no root variable computes #90caf9 or #ce93d8', (await findForbidden(page, '.react-flow', OLD_DEFAULTS)).length === 0, J(await findForbidden(page, '.react-flow', OLD_DEFAULTS).then((h) => h.slice(0, 5))));
     record('AC-6', 'Continuum Dark: mui primary equals --theia-focusBorder', same(s0.mui['primary-main'], s0.theia.focusBorder), `${s0.mui['primary-main']} vs ${s0.theia.focusBorder}`);
     record('AC-6', 'Continuum Dark: selected node border equals --theia-focusBorder', same(s0.selected?.border, s0.theia.focusBorder), `${s0.selected?.border} vs ${s0.theia.focusBorder}`);
     await shot(page, '01-themefollow-continuum-dark');
-    const samples = { contDark0: s0 }; let prev = s0; let prevKeys = KEYS(s0);
+    const samples = { contDark0: s0 }; let prevKeys = KEYS(s0);
     for (let i = 0; i < SEQ.length; i++) {
       const key = SEQ[i]; const label = THEMES[key];
       const sw = await setTheme(page, label);
@@ -322,13 +303,12 @@ async function scenarioThemeFollow() {
       await shot(page, `03-loops-${i + 1}-${key}`);
       const nums = hcNumbers(s); samples[`${key}#${i}`].numbers = nums;
       console.log('CONTRAST', label, J(nums));
-      prev = s; prevKeys = k;
+      prevKeys = k;
     }
     // Dark -> Light -> Dark round trip: the final Continuum Dark equals the first
     const last = samples['contDark#6'];
     record('AC-7', 'Continuum Dark -> Light -> Dark: every sampled colour returns to its first value', KEYS(last) === KEYS(s0), `first=${KEYS(s0)}\nlast=${KEYS(last)}`);
-    const shotSmall = samples;
-    fs.writeFileSync(path.join(process.env.SHOT_DIR || '.', 'samples-themefollow.json'), J(shotSmall, null, 1));
+    fs.writeFileSync(path.join(process.env.SHOT_DIR || '.', 'samples-themefollow.json'), J(samples, null, 1));
     // AC-11 hc themes
     for (const key of ['hc#4', 'hcLight#5']) {
       const s = samples[key]; const nm = key.split('#')[0]; const n = s.numbers;
@@ -384,7 +364,7 @@ async function scenarioScheme() {
 
 // ---------------------------------------------------------------------------------------------------- IDE chrome, dialogs, panels, CEL
 async function openWorkspaceOnly(page) {
-  await page.goto(WORKBENCH_URL + '/#' + ws, { waitUntil: 'networkidle2', timeout: 90000 });
+  await page.goto(WORKBENCH_URL + '/#' + workbenchPath(ws), { waitUntil: 'networkidle2', timeout: 90000 });
   await sleep(6000);
   await page.evaluate(() => { [...document.querySelectorAll('button')].find((x) => x.innerText.includes('Yes, I trust'))?.click(); });
   await sleep(2500);
@@ -421,7 +401,7 @@ const dialogChecks = (label, d, mui, ac) => {
   record(ac, `${label}: accent text (selected tab, text buttons) readable (>= 4.5:1: ${accent.map((r) => r[2].toFixed(2)).join(', ')})`, accent.every((r) => r[2] >= 4.5), accent.map((r) => `${r[0]} ${r[1]} ${r[2].toFixed(2)}`).join(' | '));
 };
 const openSettings = async (page, id) => { await page.click(`[data-testid="node-settings-button-${id}"]`); await sleep(1500); };
-const openSchedule = async (page) => { await page.mouse.click(770, 937); await sleep(900); await page.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].find((e) => /Schedule Workflow/.test(e.innerText))?.click()); await sleep(1800); };
+const openSchedule = async (page) => { await page.click('button[aria-label="schedule workflow options"]'); await sleep(900); await page.evaluate(() => [...document.querySelectorAll('[role="menuitem"]')].find((e) => /Schedule Workflow/.test(e.innerText))?.click()); await sleep(1800); };
 const closeDialog = async (page) => { await page.keyboard.press('Escape'); await sleep(700); if (await page.$('[role="dialog"]')) { await page.evaluate(() => [...document.querySelectorAll('[role="dialog"] button')].find((b) => /CANCEL|CLOSE/i.test(b.innerText))?.click()); await sleep(800); } };
 const MUI_DEFAULTS = ['rgb(144, 202, 249)', 'rgb(206, 147, 216)', 'rgb(25, 118, 210)', 'rgb(156, 39, 176)']; // MUI dark/light primary + secondary
 
@@ -443,12 +423,12 @@ async function scenarioDialogs() {
       await openSchedule(pa); const d2 = await dialogSample(pa); await shot(pa, `31-dialog-schedule-${key}`);
       if (d2) dialogChecks(`${label} schedule dialog`, d2, mui, 'AC-12'); else record('AC-12', `${label}: schedule dialog opens`, false, 'no dialog');
       await closeDialog(pa);
-      await pa.mouse.click(1673, 108); await sleep(1800); await shot(pa, `32-explorer-${key}`);
+      await openSideTab(pa, 'Node Explorer'); await sleep(1800); await shot(pa, `32-explorer-${key}`);
       const fx = await findForbidden(pa, 'body', MUI_DEFAULTS);
       record('AC-12', `${label}: node explorer panel open, no MUI-default accent (#90caf9/#ce93d8/#1976d2/#9c27b0) anywhere on the page`, fx.length === 0, J(fx.slice(0, 4)));
       const ex = await pa.evaluate(() => { const w = [...document.querySelectorAll('.theia-TreeNode')].find((e) => e.innerText.trim() === 'Flow Control'); return w && { color: getComputedStyle(w).color, bg: getComputedStyle(w.closest('.theia-Tree, .lm-Widget') || w).backgroundColor }; });
       record('AC-12', `${label}: node explorer tree text readable (>= 4.5:1 against its panel) (${ex ? contrast(ex.color, s.theia['panel-background'] || s.canvasBg).toFixed(2) : 'n/a'})`, !!ex && contrast(ex.color, ex.bg && parseRgb(ex.bg)?.a > 0 ? ex.bg : s.canvasBg) >= 4.5, J(ex));
-      await pa.mouse.click(1673, 160); await sleep(1800); await shot(pa, `33-runs-${key}`);
+      await openSideTab(pa, 'Workflow Runs'); await sleep(1800); await shot(pa, `33-runs-${key}`);
       const rx = await pa.evaluate(() => { const b = [...document.querySelectorAll('.MuiToggleButton-root, .MuiButton-root')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().x > 1300); return b.map((e) => ({ t: e.innerText.trim(), c: getComputedStyle(e).color, bg: getComputedStyle(e).backgroundColor })); });
       record('AC-12', `${label}: workflow runs list toolbar has MUI controls with theme colours (no MUI default)`, rx.length > 0 && !(await findForbidden(pa, 'body', MUI_DEFAULTS)).length, J(rx.slice(0, 3)));
     }
@@ -490,14 +470,12 @@ const buildStatusMix = () => wf([
 ], [edge('ok', 'data', 'okS', 'data'), edge('bad', 'data', 'badS', 'data'), edge('slow', 'data', 'slowS', 'data')]);
 
 /** Start the run from the editor (RUN button) and open the viewer from the notification. */
-async function runAndOpenViewer(page, name) {
-  await openWorkflow(page, ws, name); await fit(page);
+async function startRunAndOpenViewer(page) {
   await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => /^\s*RUN/.test(b.innerText)).click());
   for (let i = 0; i < 80; i++) {
     await sleep(250);
     if (await page.evaluate(() => { const b = [...document.querySelectorAll('.theia-notification-list-item button')].find((x) => /Open Viewer/.test(x.innerText)); if (b) { b.click(); return true; } return false; })) break;
   }
-  await sleep(1500);
 }
 /** statuses, borders, icons of the nodes (and edges) in the viewer tab (the last visible React Flow) */
 const snapFn = (NORM) => {
@@ -512,37 +490,63 @@ const snapFn = (NORM) => {
   N.done(); return o;
 };
 const viewerSnap = (page) => page.evaluate(snapFn, NORM);
-/** records, inside the page every 25 ms, the first snapshot of each node status (SCHEDULED/BUSY last well under a poll interval) */
-const installRecorder = (page) => page.evaluate((src, NORM) => { const f = eval('(' + src + ')'); window.__seen = {}; window.__rec = setInterval(() => { const v = f(NORM); if (!v) return; for (const n of v.nodes) if (n.status && !window.__seen[n.status]) window.__seen[n.status] = n; }, 25); }, snapFn.toString(), NORM);
+/** Records, from inside the page, the first snapshot of every node status the viewer ever shows. A MutationObserver on class
+ *  changes sees every transition: SCHEDULED lasts only a few tens of milliseconds before the node turns BUSY, so polling at a fixed
+ *  interval can step over it whenever the page is busy. The snapshot is taken in the observer callback, before the next task can change the DOM. */
+const installRecorder = (page) => page.evaluate((src, NORM) => {
+  const snap = eval('(' + src + ')');
+  window.__seen = {};
+  const tried = {};
+  const statusesNow = () => {
+    const rfs = [...document.querySelectorAll('.react-flow')].filter((e) => e.getBoundingClientRect().width > 0);
+    const rf = rfs[rfs.length - 1];
+    return rf ? [...rf.querySelectorAll('.node-body')].map((b) => (b.className.match(/node-status--(\w+)/) || [])[1]).filter(Boolean) : [];
+  };
+  window.__observer = new MutationObserver(() => {
+    const fresh = statusesNow().filter((s) => !tried[s]);
+    if (!fresh.length) return;
+    fresh.forEach((s) => { tried[s] = true; });
+    const v = snap(NORM);
+    window.__observer.takeRecords(); // the probe element the snapshot adds and removes is not a change to react to
+    if (!v) return;
+    for (const n of v.nodes) if (n.status && !window.__seen[n.status]) window.__seen[n.status] = n;
+  });
+  window.__observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'], childList: true });
+}, snapFn.toString(), NORM);
 const sig = (v) => J(v.nodes.map((n) => [n.id, n.status, n.working]));
 
 const buildCancelMix = () => wf([
   mkTable('ok', { x: 40, y: 40 }), mkSplit('okS', { x: 360, y: 40 }),
   mkTable('slow', { x: 40, y: 300 }, null, SLOW.replace('1500000', '6000000')), mkSplit('slowS', { x: 360, y: 300 }),
 ], [edge('ok', 'data', 'okS', 'data'), edge('slow', 'data', 'slowS', 'data')]);
-/** Press Cancel in the viewer and confirm. The workbench's own request is answered 406 by the api-server here (reported separately),
- *  so the same cancel call is repeated straight against the api-server to produce a CANCELLED run for the colour checks. */
+/** Press Cancel in the viewer and confirm, and report what the api-server answered to the viewer's own request.
+ *  When that request is rejected, the same cancel is sent straight to the api-server without a restrictive Accept header, so the run still reaches
+ *  CANCELLED and the colour checks can go on; the rejection itself is reported by the caller as a failed check. */
 const viewerCancel = async (page) => {
-  let url = null; const onReq = (r) => { if (/\/workflow\/[^/]+\/cancel/.test(r.url())) url = r.url(); }; page.on('request', onReq);
+  const cancelUrl = /\/workflow\/[^/]+\/cancel/;
+  let url = null; let status = null;
+  const onResponse = (r) => { if (cancelUrl.test(r.url())) { url = r.url(); status = r.status(); } };
+  page.on('response', onResponse);
   await page.evaluate(() => [...document.querySelectorAll('button')].filter((b) => /^\s*cancel\s*$/i.test(b.innerText) && b.getBoundingClientRect().width > 0).pop()?.click()); await sleep(900);
   await page.evaluate(() => { const b = [...document.querySelectorAll('button')].find((x) => /^\s*OK\s*$/.test(x.innerText) && x.getBoundingClientRect().width > 0); b?.click(); }); await sleep(1500);
-  page.off('request', onReq);
+  page.off('response', onResponse);
   const notif = await page.evaluate(() => [...document.querySelectorAll('.theia-notification-list-item')].map((e) => e.innerText.replace(/\s+/g, ' ')));
   let direct = null;
-  if (url) { const r = await fetch(API + new URL(url).pathname.replace(/^\/api-server/, ''), { method: 'POST', headers: { Accept: '*/*' } }); direct = r.status; }
-  return { url, notif, direct };
+  if (url && !(status >= 200 && status < 300)) { const r = await fetch(API + new URL(url).pathname.replace(/^\/api-server/, ''), { method: 'POST', headers: { Accept: '*/*' } }); direct = r.status; }
+  return { url, status, notif, direct };
 };
 
-const LABEL = { scheduled: 'Scheduled', busy: 'Busy', success: 'Success', failed: 'Failed', skipped: 'Skipped', cancelled: 'Cancelled' };
 const cueOf = (n) => ({ colour: [n.border, n.capt?.color].join('|'), shape: [n.style, n.opacity, n.icon, n.working].join('|') });
 
-/** Run a workflow from the editor, poll the viewer fast and keep the first snapshot of every node status seen. */
+/** Errors a cancelling browser may log because the viewer's own cancel was rejected; that is reported by its own check, not twice. */
+const REJECTED_CANCEL = [/^http \d{3} POST \S+\/workflow\/[^/]+\/cancel/, /^console .*cancel/i];
+
+/** Run a workflow from the editor and keep the first snapshot of every node status the viewer shows (see installRecorder). */
 async function liveRun({ theme, name, cancel = false }) {
-  const { browser, page } = await launch(); const log = collect(page);
+  const { browser, page } = await launch({ allow: cancel ? REJECTED_CANCEL : [] }); const log = collect(page);
   await openWorkflow(page, ws, name); await setTheme(page, THEMES[theme]); await fit(page);
   await installRecorder(page);
-  await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => /^\s*RUN/.test(b.innerText)).click());
-  for (let i = 0; i < 80; i++) { await sleep(250); if (await page.evaluate(() => { const b = [...document.querySelectorAll('.theia-notification-list-item button')].find((x) => /Open Viewer/.test(x.innerText)); if (b) { b.click(); return true; } return false; })) break; }
+  await startRunAndOpenViewer(page);
   const seen = {}; let v = null; let cancelInfo = null; const t0 = Date.now();
   while (Date.now() - t0 < 150000) {
     const cur = await viewerSnap(page);
@@ -555,7 +559,7 @@ async function liveRun({ theme, name, cancel = false }) {
     }
     await sleep(100);
   }
-  await sleep(1200); v = await viewerSnap(page); await page.evaluate(() => clearInterval(window.__rec));
+  await sleep(1200); v = await viewerSnap(page); await page.evaluate(() => window.__observer.disconnect());
   for (const [k, n] of Object.entries(await page.evaluate(() => window.__seen))) if (!seen[k]) seen[k] = n;
   return { browser, page, seen, v, log, cancelInfo };
 }
@@ -598,8 +602,11 @@ async function scenarioRuns() {
     const B = await liveRun({ theme, name: 'cancel.cwf', cancel: true });
     per[theme] = { ...A.seen, ...Object.fromEntries(Object.entries(B.seen).filter(([k]) => k === 'cancelled')) };
     record('RUN', `${THEMES[theme]}: run A reached terminal states (statuses seen ${J(Object.keys(A.seen))})`, ['success', 'failed', 'skipped'].every((k) => A.seen[k]));
-    record('RUN', `${THEMES[theme]}: run B cancelled (api-server cancel -> ${B.cancelInfo?.direct}; UI request answered "${(B.cancelInfo?.notif?.[0] || '').slice(0, 90)}")`, !!B.seen.cancelled);
-    record('AC-9', `${THEMES[theme]}: live run showed the transient states scheduled and busy`, !!A.seen.scheduled && !!A.seen.busy, J(Object.keys(A.seen)));
+    const cancel = B.cancelInfo;
+    record('RUN', `${THEMES[theme]}: the viewer's own Cancel is accepted by the api-server (POST .../cancel answered ${cancel?.status ?? 'nothing'}, want 2xx)`, cancel?.status >= 200 && cancel?.status < 300,
+      `notification "${(cancel?.notif?.[0] || '').slice(0, 120)}"; the same POST straight to the api-server without a restrictive Accept header answered ${cancel?.direct ?? 'n/a'}`);
+    record('RUN', `${THEMES[theme]}: run B reached the cancelled state (via the viewer's Cancel, or the direct api-server cancel when the viewer's was rejected)`, !!B.seen.cancelled);
+    record('AC-9', `${THEMES[theme]}: live run showed the transient states scheduled and busy (recorded by a MutationObserver)`, !!A.seen.scheduled && !!A.seen.busy, J(Object.keys(A.seen)));
     const rep = pairReport(per[theme]);
     console.log('PAIRS', theme, J(rep), J(Object.fromEntries(Object.entries(per[theme]).map(([k, n]) => [k, [n.border, n.style, n.opacity, n.icon, n.working, n.capt]]))));
     record('AC-9', `${THEMES[theme]}: all six states pairwise distinguishable (no pair identical in colour AND shape); states seen: ${Object.keys(per[theme]).join(',')}`, Object.keys(per[theme]).length === 6 && rep.identical.length === 0, `sameColour=${J(rep.sameColour)} sameShape=${J(rep.sameShape)} identical=${J(rep.identical)}`);
@@ -639,7 +646,7 @@ async function scenarioRuns() {
   const nodeBg = parseRgb(sv.card?.bg); record('AC-8', 'variant: viewer node card is the editor.background at 50% alpha (not the panel colour)', !!nodeBg && Math.abs(nodeBg.r - 0) < 2 && Math.abs(nodeBg.g - 51) < 2 && Math.abs(nodeBg.b - 68) < 2, sv.card?.bg);
   await openTab(page, 'status.cwf'); const se = await sample(page); await shot(page, '53-ac8-editor-variant');
   record('AC-8', 'variant: editor canvas = editor.background (editor + viewer both open, not reloaded)', same(se.canvasBg, 'rgb(0, 51, 68)') && same(se.mui['background-default'], 'rgb(0, 51, 68)'), `editor canvas ${se.canvasBg}, mui bg-default ${se.mui['background-default']}`);
-  const chromeVar = await chrome(page); record('AC-8', 'variant: the IDE chrome keeps panel.background for the bottom/side panels (canvas widget does not recolour it)', chromeVar.bottomBar !== null, J(chromeVar));
+  const chromeVar = await chrome(page); record('AC-8', 'variant: the IDE side bars, tab bar and top panel keep their own colours (the canvas widget does not recolour them to its editor.background rgb(0, 51, 68))', ['top', 'left', 'right', 'activity', 'tabs'].every((k) => chromeVar[k] && chromeVar[k] !== 'rgb(0, 51, 68)'), J(chromeVar));
   await restoreTheme(page); await setTheme(page, THEMES.contDark);
   const warn = muiWarn(A.log); record('AC-14', 'no MUI palette warning in the run-viewer session (live theme switches, variant, dialogs)', warn.length === 0, J(warn.slice(0, 3)));
   const unc = uncaught(A.log).filter((m) => !/view container is disposed/.test(m.text)); record('AC-14', 'no uncaught error in the run-viewer session', unc.length === 0, J(unc.slice(0, 3)));
@@ -665,7 +672,9 @@ async function scenarioDeep() {
       const s = await sample(page);
       const depths = s.headers.map((h) => h.depth).sort(); record('AC-10', `deep (${label}): four nested loops rendered with depths ${J(depths)}`, J(depths) === '[0,1,2,3]', J(s.loops.map((l) => [l.id, l.depth, l.bg])));
       for (const [n, ok, d] of readableChecks(s, `deep ${label}`, 'AC-10')) if (/loop depth|chip/.test(n)) record('AC-10', n, ok, d);
-      record('AC-10', `deep (${label}): four depths have distinct or documented tints (${s.loops.map((l) => l.bg).join(' | ')})`, s.loops.length === 4, J(s.loops.map((l) => [l.depth, l.bg])));
+      const tints = s.loops.slice().sort((a, b) => a.depth - b.depth).map((l) => l.bg);
+      // Depths wrap when the theme has fewer distinct accent colours than nesting levels (Continuum Dark has three), so only neighbours must differ.
+      record('AC-10', `deep (${label}): neighbouring nesting depths have different tints and at least three distinct tints show (${tints.join(' | ')})`, tints.length === 4 && tints.every((t, i) => i === 0 || t !== tints[i - 1]) && new Set(tints).size >= 3, J(s.loops.map((l) => [l.depth, l.bg])));
       await shot(page, `60-deep-${key}`);
     }
     const warn = muiWarn(log); record('AC-14', 'deep scenario: no MUI warning', warn.length === 0, J(warn.slice(0, 3)));
@@ -673,12 +682,12 @@ async function scenarioDeep() {
 }
 
 async function main() {
-  const todo = { themefollow: scenarioThemeFollow, scheme: scenarioScheme, dialogs: scenarioDialogs, cel: scenarioCel, runs: scenarioRuns, deep: scenarioDeep };
-  for (const [n, f] of Object.entries(todo)) if (want(n)) { try { await f(); } catch (e) { record('RUN', n + ' crashed', false, e.stack.split('\n').slice(0, 3).join(' | ')); } }
-  fs.rmSync(ws, { recursive: true, force: true });
-  const bad = results.filter((r) => !r.ok);
-  console.log(`\n${results.length - bad.length}/${results.length} passed`);
-  process.exit(bad.length ? 1 : 0);
+  try {
+    await runScenarios('canvas-theia-theme', [
+      { name: 'themefollow', run: scenarioThemeFollow }, { name: 'scheme', run: scenarioScheme }, { name: 'dialogs', run: scenarioDialogs },
+      { name: 'cel', run: scenarioCel }, { name: 'runs', run: scenarioRuns }, { name: 'deep', run: scenarioDeep },
+    ]);
+  } finally { removeWorkspace(ws); }
+  finishSuite('canvas-theia-theme');
 }
-export { want, ws, record, results, shot, sleep, launch, openWorkflow, write, buildNested, fit, clickNode, collect, muiWarn, uncaught, same, J, mkTable, mkSplit, mkLoop, edge, wf, near, pickLoopHeader };
-if (process.argv[1] && process.argv[1].endsWith('canvas-theia-theme.mjs')) await main();
+await main();

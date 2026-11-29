@@ -1,0 +1,1834 @@
+{
+ "contDark0": {
+  "theia": {
+   "focusBorder": "rgb(112, 86, 151)",
+   "button-background": "rgb(112, 86, 151)",
+   "contrastBorder": "",
+   "panel-border": "rgb(112, 86, 151)",
+   "editorWidget-border": "rgb(69, 69, 69)",
+   "button-secondaryBackground": "rgb(58, 61, 65)",
+   "editor-background": "rgb(54, 60, 80)",
+   "panel-background": "rgb(54, 60, 80)",
+   "foreground": "rgb(238, 231, 231)",
+   "editor-foreground": "rgb(212, 212, 212)",
+   "errorForeground": "rgb(241, 137, 127)",
+   "editorError-foreground": "rgb(241, 76, 76)",
+   "editorWarning-foreground": "rgb(204, 167, 0)",
+   "editorInfo-foreground": "rgb(89, 164, 249)",
+   "testing-iconPassed": "",
+   "charts-green": "rgb(137, 209, 133)",
+   "editorGutter-addedBackground": "rgb(72, 126, 2)",
+   "descriptionForeground": "rgba(238, 231, 231, 0.7)",
+   "disabledForeground": "rgba(204, 204, 204, 0.5)",
+   "statusBar-background": "rgb(112, 86, 151)",
+   "sideBar-background": "rgb(51, 56, 77)",
+   "menubar-selectionBackground": "rgba(90, 93, 94, 0.31)",
+   "titleBar-activeBackground": "rgb(51, 56, 77)",
+   "activityBar-background": "rgb(41, 45, 62)",
+   "editorGroupHeader-tabsBackground": "rgb(51, 56, 77)"
+  },
+  "mui": {
+   "primary-main": "rgb(112, 86, 151)",
+   "primary-readable": "rgb(213, 205, 226)",
+   "secondary-readable": "rgb(235, 231, 241)",
+   "secondary-main": "rgb(112, 86, 151)",
+   "secondary-light": "rgb(140, 119, 171)",
+   "error-main": "rgb(241, 76, 76)",
+   "warning-main": "rgb(204, 167, 0)",
+   "info-main": "rgb(89, 164, 249)",
+   "success-main": "rgb(137, 209, 133)",
+   "text-primary": "rgb(238, 231, 231)",
+   "text-secondary": "rgba(238, 231, 231, 0.7)",
+   "text-disabled": "rgba(204, 204, 204, 0.5)",
+   "divider": "rgb(69, 69, 69)",
+   "background-default": "rgb(54, 60, 80)",
+   "background-paper": "rgb(54, 60, 80)",
+   "action-hover": "rgb(69, 74, 94)",
+   "common-black": "rgb(0, 0, 0)"
+  },
+  "chrome": {
+   "body": "rgb(54, 60, 80)",
+   "statusBar": "rgb(112, 86, 151)",
+   "topPanel": "rgb(51, 56, 77)",
+   "leftPanel": "rgb(51, 56, 77)",
+   "mainPanel": "rgb(54, 60, 80)",
+   "bottom": "rgb(54, 60, 80)",
+   "activity": "rgb(41, 45, 62)"
+  },
+  "bodyClass": "monaco-enable-motion underline-links linux vs-dark continuum-dark theia-dark",
+  "scheme": "light",
+  "canvasOwnBg": "rgba(0, 0, 0, 0)",
+  "canvasBg": "rgb(54, 60, 80)",
+  "canvasPaintedBy": "continuum-workflow-editor:widget:file:///home/continuum/workspace/.ui-test-tmp/systest-mx27f6rm-theme-mNvYmc/nested.cwf",
+  "canvasColor": "rgb(238, 231, 231)",
+  "card": {
+   "id": "seed",
+   "border": "rgb(112, 86, 151)",
+   "bg": "color(srgb 0.211765 0.235294 0.313726 / 0.5)",
+   "bodyBg": "rgba(0, 0, 0, 0)",
+   "width": "2px",
+   "style": "solid",
+   "radius": "10px",
+   "backdrop": "blur(8px)",
+   "text": "rgb(238, 231, 231)",
+   "w": 165,
+   "h": 65
+  },
+  "selected": {
+   "border": "rgb(112, 86, 151)",
+   "shadow": "color(srgb 0.439216 0.337255 0.592157 / 0.4) 0px 0px 0px 2px, color(srgb 0.439216 0.337255 0.592157 / 0.3) 0px 0px 20px 0px"
+  },
+  "handlesSource": [
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)"
+  ],
+  "handlesTarget": [
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)"
+  ],
+  "edge": {
+   "stroke": "rgb(112, 86, 151)",
+   "width": "2px"
+  },
+  "scopedEdge": {
+   "stroke": "rgb(140, 119, 171)"
+  },
+  "edgeDelivered": null,
+  "edgeBroken": null,
+  "edgePlainDash": "none",
+  "controls": {
+   "n": 4,
+   "bg": "rgb(54, 60, 80)",
+   "border": "rgb(112, 86, 151)",
+   "color": "rgb(238, 231, 231)",
+   "fill": "rgb(238, 231, 231)"
+  },
+  "loops": [
+   {
+    "id": "loop-node-N1",
+    "depth": 0,
+    "bg": "rgba(112, 86, 151, 0.16)",
+    "border": "rgba(112, 86, 151, 0.62)",
+    "borderStyle": "dashed"
+   },
+   {
+    "id": "loop-node-N2",
+    "depth": 1,
+    "bg": "rgba(89, 164, 249, 0.16)",
+    "border": "rgba(112, 86, 151, 0.72)",
+    "borderStyle": "dashed"
+   },
+   {
+    "id": "loop-node-N3",
+    "depth": 2,
+    "bg": "rgba(137, 209, 133, 0.16)",
+    "border": "rgba(112, 86, 151, 0.82)",
+    "borderStyle": "dashed"
+   }
+  ],
+  "header": {
+   "border": "rgb(69, 69, 69)",
+   "id": "rgba(238, 231, 231, 0.7)",
+   "icon": "rgb(235, 231, 241)",
+   "kind": "rgb(235, 231, 241)",
+   "max": "rgba(238, 231, 231, 0.7)",
+   "chipBg": "color(srgb 0.439216 0.337255 0.592157 / 0.12)"
+  },
+  "headers": [
+   {
+    "id": "loop-node-N1",
+    "depth": 0,
+    "kind": "rgb(235, 231, 241)",
+    "icon": "rgb(235, 231, 241)",
+    "settings": "rgb(255, 255, 255)",
+    "idc": "rgba(238, 231, 231, 0.7)"
+   },
+   {
+    "id": "loop-node-N2",
+    "depth": 1,
+    "kind": "rgb(235, 231, 241)",
+    "icon": "rgb(235, 231, 241)",
+    "settings": "rgb(255, 255, 255)",
+    "idc": "rgba(238, 231, 231, 0.7)"
+   },
+   {
+    "id": "loop-node-N3",
+    "depth": 2,
+    "kind": "rgb(235, 231, 241)",
+    "icon": "rgb(235, 231, 241)",
+    "settings": "rgb(255, 255, 255)",
+    "idc": "rgba(238, 231, 231, 0.7)"
+   }
+  ],
+  "badge": {
+   "id": "m3a",
+   "color": "rgb(235, 231, 241)",
+   "bg": "color(srgb 0.439216 0.337255 0.592157 / 0.18)",
+   "loopDepth": 2,
+   "cardBg": "color(srgb 0.211765 0.235294 0.313726 / 0.5)",
+   "bodyBg": "color(srgb 0.537255 0.819608 0.521569 / 0.1)",
+   "idText": "rgb(235, 231, 241)"
+  },
+  "badges": [
+   {
+    "id": "m3a",
+    "color": "rgb(235, 231, 241)",
+    "bg": "color(srgb 0.439216 0.337255 0.592157 / 0.18)",
+    "loopDepth": 2,
+    "cardBg": "color(srgb 0.211765 0.235294 0.313726 / 0.5)",
+    "bodyBg": "color(srgb 0.537255 0.819608 0.521569 / 0.1)",
+    "idText": "rgb(235, 231, 241)"
+   },
+   {
+    "id": "m3b",
+    "color": "rgb(235, 231, 241)",
+    "bg": "color(srgb 0.439216 0.337255 0.592157 / 0.18)",
+    "loopDepth": 2,
+    "cardBg": "color(srgb 0.211765 0.235294 0.313726 / 0.5)",
+    "bodyBg": "color(srgb 0.537255 0.819608 0.521569 / 0.1)",
+    "idText": "rgb(235, 231, 241)"
+   },
+   {
+    "id": "m2",
+    "color": "rgb(235, 231, 241)",
+    "bg": "color(srgb 0.439216 0.337255 0.592157 / 0.18)",
+    "loopDepth": 1,
+    "cardBg": "color(srgb 0.211765 0.235294 0.313726 / 0.5)",
+    "bodyBg": "color(srgb 0.34902 0.643137 0.976471 / 0.1)",
+    "idText": "rgb(235, 231, 241)"
+   },
+   {
+    "id": "m1",
+    "color": "rgb(235, 231, 241)",
+    "bg": "color(srgb 0.439216 0.337255 0.592157 / 0.18)",
+    "loopDepth": 0,
+    "cardBg": "color(srgb 0.211765 0.235294 0.313726 / 0.5)",
+    "bodyBg": "color(srgb 0.439216 0.337255 0.592157 / 0.1)",
+    "idText": "rgb(235, 231, 241)"
+   }
+  ],
+  "resize": null,
+  "minimap": 0,
+  "grid": 0
+ },
+ "contLight#0": {
+  "theia": {
+   "focusBorder": "rgb(151, 105, 220)",
+   "button-background": "rgb(112, 86, 151)",
+   "contrastBorder": "",
+   "panel-border": "rgba(128, 128, 128, 0.35)",
+   "editorWidget-border": "rgb(200, 200, 200)",
+   "button-secondaryBackground": "rgb(95, 106, 121)",
+   "editor-background": "rgb(245, 245, 245)",
+   "panel-background": "rgb(245, 245, 245)",
+   "foreground": "rgb(97, 97, 97)",
+   "editor-foreground": "rgb(0, 0, 0)",
+   "errorForeground": "rgb(241, 137, 127)",
+   "editorError-foreground": "rgb(229, 20, 0)",
+   "editorWarning-foreground": "rgb(191, 136, 3)",
+   "editorInfo-foreground": "rgb(0, 99, 211)",
+   "testing-iconPassed": "",
+   "charts-green": "rgb(56, 138, 52)",
+   "editorGutter-addedBackground": "rgb(72, 152, 93)",
+   "descriptionForeground": "rgb(113, 113, 113)",
+   "disabledForeground": "rgba(97, 97, 97, 0.5)",
+   "statusBar-background": "rgb(112, 86, 151)",
+   "sideBar-background": "rgb(242, 242, 242)",
+   "menubar-selectionBackground": "rgba(184, 184, 184, 0.31)",
+   "titleBar-activeBackground": "rgb(196, 183, 215)",
+   "activityBar-background": "rgb(237, 237, 245)",
+   "editorGroupHeader-tabsBackground": "rgb(243, 243, 243)"
+  },
+  "mui": {
+   "primary-main": "rgb(151, 105, 220)",
+   "primary-readable": "rgb(111, 48, 206)",
+   "secondary-readable": "rgb(46, 51, 58)",
+   "secondary-main": "rgb(95, 106, 121)",
+   "secondary-light": "rgb(127, 135, 147)",
+   "error-main": "rgb(229, 20, 0)",
+   "warning-main": "rgb(191, 136, 3)",
+   "info-main": "rgb(0, 99, 211)",
+   "success-main": "rgb(56, 138, 52)",
+   "text-primary": "rgb(97, 97, 97)",
+   "text-secondary": "rgb(108, 108, 108)",
+   "text-disabled": "rgba(97, 97, 97, 0.5)",
+   "divider": "rgb(200, 200, 200)",
+   "background-default": "rgb(245, 245, 245)",
+   "background-paper": "rgb(245, 245, 245)",
+   "action-hover": "rgb(224, 224, 224)",
+   "common-black": "rgb(0, 0, 0)"
+  },
+  "chrome": {
+   "body": "rgb(245, 245, 245)",
+   "statusBar": "rgb(112, 86, 151)",
+   "topPanel": "rgb(196, 183, 215)",
+   "leftPanel": "rgb(242, 242, 242)",
+   "mainPanel": "rgb(245, 245, 245)",
+   "bottom": "rgb(245, 245, 245)",
+   "activity": "rgb(237, 237, 245)"
+  },
+  "bodyClass": "monaco-enable-motion underline-links linux vs continuum-light theia-light",
+  "scheme": "light",
+  "canvasOwnBg": "rgba(0, 0, 0, 0)",
+  "canvasBg": "rgb(245, 245, 245)",
+  "canvasPaintedBy": "continuum-workflow-editor:widget:file:///home/continuum/workspace/.ui-test-tmp/systest-mx27f6rm-theme-mNvYmc/nested.cwf",
+  "canvasColor": "rgb(97, 97, 97)",
+  "card": {
+   "id": "seed",
+   "border": "rgb(95, 106, 121)",
+   "bg": "color(srgb 0.960784 0.960784 0.960784 / 0.5)",
+   "bodyBg": "rgba(0, 0, 0, 0)",
+   "width": "2px",
+   "style": "solid",
+   "radius": "10px",
+   "backdrop": "blur(8px)",
+   "text": "rgb(97, 97, 97)",
+   "w": 165,
+   "h": 65
+  },
+  "selected": {
+   "border": "rgb(151, 105, 220)",
+   "shadow": "color(srgb 0.592157 0.411765 0.862745 / 0.4) 0px 0px 0px 2px, color(srgb 0.592157 0.411765 0.862745 / 0.3) 0px 0px 20px 0px"
+  },
+  "handlesSource": [
+   "rgb(151, 105, 220)",
+   "rgb(151, 105, 220)",
+   "rgb(151, 105, 220)",
+   "rgb(151, 105, 220)",
+   "rgb(151, 105, 220)",
+   "rgb(151, 105, 220)",
+   "rgb(151, 105, 220)",
+   "rgb(151, 105, 220)",
+   "rgb(151, 105, 220)",
+   "rgb(151, 105, 220)"
+  ],
+  "handlesTarget": [
+   "rgb(95, 106, 121)",
+   "rgb(95, 106, 121)",
+   "rgb(95, 106, 121)",
+   "rgb(95, 106, 121)"
+  ],
+  "edge": {
+   "stroke": "rgb(151, 105, 220)",
+   "width": "2px"
+  },
+  "scopedEdge": {
+   "stroke": "rgb(127, 135, 147)"
+  },
+  "edgeDelivered": null,
+  "edgeBroken": null,
+  "edgePlainDash": "none",
+  "controls": {
+   "n": 4,
+   "bg": "rgb(245, 245, 245)",
+   "border": "rgb(95, 106, 121)",
+   "color": "rgb(97, 97, 97)",
+   "fill": "rgb(97, 97, 97)"
+  },
+  "loops": [
+   {
+    "id": "loop-node-N1",
+    "depth": 0,
+    "bg": "rgba(95, 106, 121, 0.16)",
+    "border": "rgba(95, 106, 121, 0.62)",
+    "borderStyle": "dashed"
+   },
+   {
+    "id": "loop-node-N2",
+    "depth": 1,
+    "bg": "rgba(151, 105, 220, 0.16)",
+    "border": "rgba(95, 106, 121, 0.72)",
+    "borderStyle": "dashed"
+   },
+   {
+    "id": "loop-node-N3",
+    "depth": 2,
+    "bg": "rgba(0, 99, 211, 0.16)",
+    "border": "rgba(95, 106, 121, 0.82)",
+    "borderStyle": "dashed"
+   }
+  ],
+  "header": {
+   "border": "rgb(200, 200, 200)",
+   "id": "rgb(108, 108, 108)",
+   "icon": "rgb(46, 51, 58)",
+   "kind": "rgb(46, 51, 58)",
+   "max": "rgb(108, 108, 108)",
+   "chipBg": "color(srgb 0.372549 0.415686 0.47451 / 0.12)"
+  },
+  "headers": [
+   {
+    "id": "loop-node-N1",
+    "depth": 0,
+    "kind": "rgb(46, 51, 58)",
+    "icon": "rgb(46, 51, 58)",
+    "settings": "rgba(0, 0, 0, 0.54)",
+    "idc": "rgb(108, 108, 108)"
+   },
+   {
+    "id": "loop-node-N2",
+    "depth": 1,
+    "kind": "rgb(46, 51, 58)",
+    "icon": "rgb(46, 51, 58)",
+    "settings": "rgba(0, 0, 0, 0.54)",
+    "idc": "rgb(108, 108, 108)"
+   },
+   {
+    "id": "loop-node-N3",
+    "depth": 2,
+    "kind": "rgb(46, 51, 58)",
+    "icon": "rgb(46, 51, 58)",
+    "settings": "rgba(0, 0, 0, 0.54)",
+    "idc": "rgb(108, 108, 108)"
+   }
+  ],
+  "badge": {
+   "id": "m3a",
+   "color": "rgb(46, 51, 58)",
+   "bg": "color(srgb 0.372549 0.415686 0.47451 / 0.18)",
+   "loopDepth": 2,
+   "cardBg": "color(srgb 0.960784 0.960784 0.960784 / 0.5)",
+   "bodyBg": "color(srgb 0 0.388235 0.827451 / 0.1)",
+   "idText": "rgb(46, 51, 58)"
+  },
+  "badges": [
+   {
+    "id": "m3a",
+    "color": "rgb(46, 51, 58)",
+    "bg": "color(srgb 0.372549 0.415686 0.47451 / 0.18)",
+    "loopDepth": 2,
+    "cardBg": "color(srgb 0.960784 0.960784 0.960784 / 0.5)",
+    "bodyBg": "color(srgb 0 0.388235 0.827451 / 0.1)",
+    "idText": "rgb(46, 51, 58)"
+   },
+   {
+    "id": "m3b",
+    "color": "rgb(46, 51, 58)",
+    "bg": "color(srgb 0.372549 0.415686 0.47451 / 0.18)",
+    "loopDepth": 2,
+    "cardBg": "color(srgb 0.960784 0.960784 0.960784 / 0.5)",
+    "bodyBg": "color(srgb 0 0.388235 0.827451 / 0.1)",
+    "idText": "rgb(46, 51, 58)"
+   },
+   {
+    "id": "m2",
+    "color": "rgb(46, 51, 58)",
+    "bg": "color(srgb 0.372549 0.415686 0.47451 / 0.18)",
+    "loopDepth": 1,
+    "cardBg": "color(srgb 0.960784 0.960784 0.960784 / 0.5)",
+    "bodyBg": "color(srgb 0.592157 0.411765 0.862745 / 0.1)",
+    "idText": "rgb(46, 51, 58)"
+   },
+   {
+    "id": "m1",
+    "color": "rgb(46, 51, 58)",
+    "bg": "color(srgb 0.372549 0.415686 0.47451 / 0.18)",
+    "loopDepth": 0,
+    "cardBg": "color(srgb 0.960784 0.960784 0.960784 / 0.5)",
+    "bodyBg": "color(srgb 0.372549 0.415686 0.47451 / 0.1)",
+    "idText": "rgb(46, 51, 58)"
+   }
+  ],
+  "resize": null,
+  "minimap": 0,
+  "grid": 0,
+  "numbers": {
+   "text": 5.680710050346959,
+   "border": 5.0367473893100785,
+   "handleSrc": 3.5869907303242003,
+   "handleTgt": 5.0367473893100785,
+   "borderAlpha": 1,
+   "canvasText": 5.680710050346959
+  }
+ },
+ "contDark#1": {
+  "theia": {
+   "focusBorder": "rgb(112, 86, 151)",
+   "button-background": "rgb(112, 86, 151)",
+   "contrastBorder": "",
+   "panel-border": "rgb(112, 86, 151)",
+   "editorWidget-border": "rgb(69, 69, 69)",
+   "button-secondaryBackground": "rgb(58, 61, 65)",
+   "editor-background": "rgb(54, 60, 80)",
+   "panel-background": "rgb(54, 60, 80)",
+   "foreground": "rgb(238, 231, 231)",
+   "editor-foreground": "rgb(212, 212, 212)",
+   "errorForeground": "rgb(241, 137, 127)",
+   "editorError-foreground": "rgb(241, 76, 76)",
+   "editorWarning-foreground": "rgb(204, 167, 0)",
+   "editorInfo-foreground": "rgb(89, 164, 249)",
+   "testing-iconPassed": "",
+   "charts-green": "rgb(137, 209, 133)",
+   "editorGutter-addedBackground": "rgb(72, 126, 2)",
+   "descriptionForeground": "rgba(238, 231, 231, 0.7)",
+   "disabledForeground": "rgba(204, 204, 204, 0.5)",
+   "statusBar-background": "rgb(112, 86, 151)",
+   "sideBar-background": "rgb(51, 56, 77)",
+   "menubar-selectionBackground": "rgba(90, 93, 94, 0.31)",
+   "titleBar-activeBackground": "rgb(51, 56, 77)",
+   "activityBar-background": "rgb(41, 45, 62)",
+   "editorGroupHeader-tabsBackground": "rgb(51, 56, 77)"
+  },
+  "mui": {
+   "primary-main": "rgb(112, 86, 151)",
+   "primary-readable": "rgb(213, 205, 226)",
+   "secondary-readable": "rgb(235, 231, 241)",
+   "secondary-main": "rgb(112, 86, 151)",
+   "secondary-light": "rgb(140, 119, 171)",
+   "error-main": "rgb(241, 76, 76)",
+   "warning-main": "rgb(204, 167, 0)",
+   "info-main": "rgb(89, 164, 249)",
+   "success-main": "rgb(137, 209, 133)",
+   "text-primary": "rgb(238, 231, 231)",
+   "text-secondary": "rgba(238, 231, 231, 0.7)",
+   "text-disabled": "rgba(204, 204, 204, 0.5)",
+   "divider": "rgb(69, 69, 69)",
+   "background-default": "rgb(54, 60, 80)",
+   "background-paper": "rgb(54, 60, 80)",
+   "action-hover": "rgb(69, 74, 94)",
+   "common-black": "rgb(0, 0, 0)"
+  },
+  "chrome": {
+   "body": "rgb(54, 60, 80)",
+   "statusBar": "rgb(112, 86, 151)",
+   "topPanel": "rgb(51, 56, 77)",
+   "leftPanel": "rgb(51, 56, 77)",
+   "mainPanel": "rgb(54, 60, 80)",
+   "bottom": "rgb(54, 60, 80)",
+   "activity": "rgb(41, 45, 62)"
+  },
+  "bodyClass": "monaco-enable-motion underline-links linux vs-dark continuum-dark theia-dark",
+  "scheme": "light",
+  "canvasOwnBg": "rgba(0, 0, 0, 0)",
+  "canvasBg": "rgb(54, 60, 80)",
+  "canvasPaintedBy": "continuum-workflow-editor:widget:file:///home/continuum/workspace/.ui-test-tmp/systest-mx27f6rm-theme-mNvYmc/nested.cwf",
+  "canvasColor": "rgb(238, 231, 231)",
+  "card": {
+   "id": "seed",
+   "border": "rgb(112, 86, 151)",
+   "bg": "color(srgb 0.211765 0.235294 0.313726 / 0.5)",
+   "bodyBg": "rgba(0, 0, 0, 0)",
+   "width": "2px",
+   "style": "solid",
+   "radius": "10px",
+   "backdrop": "blur(8px)",
+   "text": "rgb(238, 231, 231)",
+   "w": 165,
+   "h": 65
+  },
+  "selected": {
+   "border": "rgb(112, 86, 151)",
+   "shadow": "color(srgb 0.439216 0.337255 0.592157 / 0.4) 0px 0px 0px 2px, color(srgb 0.439216 0.337255 0.592157 / 0.3) 0px 0px 20px 0px"
+  },
+  "handlesSource": [
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)"
+  ],
+  "handlesTarget": [
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)"
+  ],
+  "edge": {
+   "stroke": "rgb(112, 86, 151)",
+   "width": "2px"
+  },
+  "scopedEdge": {
+   "stroke": "rgb(140, 119, 171)"
+  },
+  "edgeDelivered": null,
+  "edgeBroken": null,
+  "edgePlainDash": "none",
+  "controls": {
+   "n": 4,
+   "bg": "rgb(54, 60, 80)",
+   "border": "rgb(112, 86, 151)",
+   "color": "rgb(238, 231, 231)",
+   "fill": "rgb(238, 231, 231)"
+  },
+  "loops": [
+   {
+    "id": "loop-node-N1",
+    "depth": 0,
+    "bg": "rgba(112, 86, 151, 0.16)",
+    "border": "rgba(112, 86, 151, 0.62)",
+    "borderStyle": "dashed"
+   },
+   {
+    "id": "loop-node-N2",
+    "depth": 1,
+    "bg": "rgba(89, 164, 249, 0.16)",
+    "border": "rgba(112, 86, 151, 0.72)",
+    "borderStyle": "dashed"
+   },
+   {
+    "id": "loop-node-N3",
+    "depth": 2,
+    "bg": "rgba(137, 209, 133, 0.16)",
+    "border": "rgba(112, 86, 151, 0.82)",
+    "borderStyle": "dashed"
+   }
+  ],
+  "header": {
+   "border": "rgb(69, 69, 69)",
+   "id": "rgba(238, 231, 231, 0.7)",
+   "icon": "rgb(235, 231, 241)",
+   "kind": "rgb(235, 231, 241)",
+   "max": "rgba(238, 231, 231, 0.7)",
+   "chipBg": "color(srgb 0.439216 0.337255 0.592157 / 0.12)"
+  },
+  "headers": [
+   {
+    "id": "loop-node-N1",
+    "depth": 0,
+    "kind": "rgb(235, 231, 241)",
+    "icon": "rgb(235, 231, 241)",
+    "settings": "rgb(255, 255, 255)",
+    "idc": "rgba(238, 231, 231, 0.7)"
+   },
+   {
+    "id": "loop-node-N2",
+    "depth": 1,
+    "kind": "rgb(235, 231, 241)",
+    "icon": "rgb(235, 231, 241)",
+    "settings": "rgb(255, 255, 255)",
+    "idc": "rgba(238, 231, 231, 0.7)"
+   },
+   {
+    "id": "loop-node-N3",
+    "depth": 2,
+    "kind": "rgb(235, 231, 241)",
+    "icon": "rgb(235, 231, 241)",
+    "settings": "rgb(255, 255, 255)",
+    "idc": "rgba(238, 231, 231, 0.7)"
+   }
+  ],
+  "badge": {
+   "id": "m3a",
+   "color": "rgb(235, 231, 241)",
+   "bg": "color(srgb 0.439216 0.337255 0.592157 / 0.18)",
+   "loopDepth": 2,
+   "cardBg": "color(srgb 0.211765 0.235294 0.313726 / 0.5)",
+   "bodyBg": "color(srgb 0.537255 0.819608 0.521569 / 0.1)",
+   "idText": "rgb(235, 231, 241)"
+  },
+  "badges": [
+   {
+    "id": "m3a",
+    "color": "rgb(235, 231, 241)",
+    "bg": "color(srgb 0.439216 0.337255 0.592157 / 0.18)",
+    "loopDepth": 2,
+    "cardBg": "color(srgb 0.211765 0.235294 0.313726 / 0.5)",
+    "bodyBg": "color(srgb 0.537255 0.819608 0.521569 / 0.1)",
+    "idText": "rgb(235, 231, 241)"
+   },
+   {
+    "id": "m3b",
+    "color": "rgb(235, 231, 241)",
+    "bg": "color(srgb 0.439216 0.337255 0.592157 / 0.18)",
+    "loopDepth": 2,
+    "cardBg": "color(srgb 0.211765 0.235294 0.313726 / 0.5)",
+    "bodyBg": "color(srgb 0.537255 0.819608 0.521569 / 0.1)",
+    "idText": "rgb(235, 231, 241)"
+   },
+   {
+    "id": "m2",
+    "color": "rgb(235, 231, 241)",
+    "bg": "color(srgb 0.439216 0.337255 0.592157 / 0.18)",
+    "loopDepth": 1,
+    "cardBg": "color(srgb 0.211765 0.235294 0.313726 / 0.5)",
+    "bodyBg": "color(srgb 0.34902 0.643137 0.976471 / 0.1)",
+    "idText": "rgb(235, 231, 241)"
+   },
+   {
+    "id": "m1",
+    "color": "rgb(235, 231, 241)",
+    "bg": "color(srgb 0.439216 0.337255 0.592157 / 0.18)",
+    "loopDepth": 0,
+    "cardBg": "color(srgb 0.211765 0.235294 0.313726 / 0.5)",
+    "bodyBg": "color(srgb 0.439216 0.337255 0.592157 / 0.1)",
+    "idText": "rgb(235, 231, 241)"
+   }
+  ],
+  "resize": null,
+  "minimap": 0,
+  "grid": 0,
+  "numbers": {
+   "text": 8.973103670805303,
+   "border": 1.8066047463073747,
+   "handleSrc": 1.8066047463073747,
+   "handleTgt": 1.8066047463073747,
+   "borderAlpha": 1,
+   "canvasText": 8.973103670805303
+  }
+ },
+ "dark#2": {
+  "theia": {
+   "focusBorder": "rgb(0, 127, 212)",
+   "button-background": "rgb(14, 99, 156)",
+   "contrastBorder": "",
+   "panel-border": "rgba(128, 128, 128, 0.35)",
+   "editorWidget-border": "rgb(69, 69, 69)",
+   "button-secondaryBackground": "rgb(58, 61, 65)",
+   "editor-background": "rgb(30, 30, 30)",
+   "panel-background": "rgb(30, 30, 30)",
+   "foreground": "rgb(204, 204, 204)",
+   "editor-foreground": "rgb(212, 212, 212)",
+   "errorForeground": "rgb(244, 135, 113)",
+   "editorError-foreground": "rgb(241, 76, 76)",
+   "editorWarning-foreground": "rgb(204, 167, 0)",
+   "editorInfo-foreground": "rgb(89, 164, 249)",
+   "testing-iconPassed": "",
+   "charts-green": "rgb(137, 209, 133)",
+   "editorGutter-addedBackground": "rgb(72, 126, 2)",
+   "descriptionForeground": "rgba(204, 204, 204, 0.7)",
+   "disabledForeground": "rgba(204, 204, 204, 0.5)",
+   "statusBar-background": "rgb(0, 122, 204)",
+   "sideBar-background": "rgb(37, 37, 38)",
+   "menubar-selectionBackground": "rgba(90, 93, 94, 0.31)",
+   "titleBar-activeBackground": "rgb(60, 60, 60)",
+   "activityBar-background": "rgb(51, 51, 51)",
+   "editorGroupHeader-tabsBackground": "rgb(37, 37, 38)"
+  },
+  "mui": {
+   "primary-main": "rgb(0, 127, 212)",
+   "primary-readable": "rgb(69, 181, 255)",
+   "secondary-readable": "rgb(225, 225, 225)",
+   "secondary-main": "rgba(128, 128, 128, 0.35)",
+   "secondary-light": "rgba(153, 153, 153, 0.35)",
+   "error-main": "rgb(241, 76, 76)",
+   "warning-main": "rgb(204, 167, 0)",
+   "info-main": "rgb(89, 164, 249)",
+   "success-main": "rgb(137, 209, 133)",
+   "text-primary": "rgb(204, 204, 204)",
+   "text-secondary": "rgba(204, 204, 204, 0.7)",
+   "text-disabled": "rgba(204, 204, 204, 0.5)",
+   "divider": "rgb(69, 69, 69)",
+   "background-default": "rgb(30, 30, 30)",
+   "background-paper": "rgb(30, 30, 30)",
+   "action-hover": "rgb(42, 45, 46)",
+   "common-black": "rgb(0, 0, 0)"
+  },
+  "chrome": {
+   "body": "rgb(30, 30, 30)",
+   "statusBar": "rgb(0, 122, 204)",
+   "topPanel": "rgb(60, 60, 60)",
+   "leftPanel": "rgb(37, 37, 38)",
+   "mainPanel": "rgb(30, 30, 30)",
+   "bottom": "rgb(30, 30, 30)",
+   "activity": "rgb(51, 51, 51)"
+  },
+  "bodyClass": "monaco-enable-motion underline-links linux vs-dark dark-theia theia-dark",
+  "scheme": "light",
+  "canvasOwnBg": "rgba(0, 0, 0, 0)",
+  "canvasBg": "rgb(30, 30, 30)",
+  "canvasPaintedBy": "continuum-workflow-editor:widget:file:///home/continuum/workspace/.ui-test-tmp/systest-mx27f6rm-theme-mNvYmc/nested.cwf",
+  "canvasColor": "rgb(204, 204, 204)",
+  "card": {
+   "id": "seed",
+   "border": "rgba(128, 128, 128, 0.35)",
+   "bg": "color(srgb 0.117647 0.117647 0.117647 / 0.5)",
+   "bodyBg": "rgba(0, 0, 0, 0)",
+   "width": "2px",
+   "style": "solid",
+   "radius": "10px",
+   "backdrop": "blur(8px)",
+   "text": "rgb(204, 204, 204)",
+   "w": 165,
+   "h": 65
+  },
+  "selected": {
+   "border": "rgb(0, 127, 212)",
+   "shadow": "color(srgb 0 0.498039 0.831373 / 0.4) 0px 0px 0px 2px, color(srgb 0 0.498039 0.831373 / 0.3) 0px 0px 20px 0px"
+  },
+  "handlesSource": [
+   "rgb(0, 127, 212)",
+   "rgb(0, 127, 212)",
+   "rgb(0, 127, 212)",
+   "rgb(0, 127, 212)",
+   "rgb(0, 127, 212)",
+   "rgb(0, 127, 212)",
+   "rgb(0, 127, 212)",
+   "rgb(0, 127, 212)",
+   "rgb(0, 127, 212)",
+   "rgb(0, 127, 212)"
+  ],
+  "handlesTarget": [
+   "rgba(128, 128, 128, 0.35)",
+   "rgba(128, 128, 128, 0.35)",
+   "rgba(128, 128, 128, 0.35)",
+   "rgba(128, 128, 128, 0.35)"
+  ],
+  "edge": {
+   "stroke": "rgb(0, 127, 212)",
+   "width": "2px"
+  },
+  "scopedEdge": {
+   "stroke": "rgba(153, 153, 153, 0.35)"
+  },
+  "edgeDelivered": null,
+  "edgeBroken": null,
+  "edgePlainDash": "none",
+  "controls": {
+   "n": 4,
+   "bg": "rgb(30, 30, 30)",
+   "border": "rgba(128, 128, 128, 0.35)",
+   "color": "rgb(204, 204, 204)",
+   "fill": "rgb(204, 204, 204)"
+  },
+  "loops": [
+   {
+    "id": "loop-node-N1",
+    "depth": 0,
+    "bg": "rgba(128, 128, 128, 0.16)",
+    "border": "rgba(128, 128, 128, 0.62)",
+    "borderStyle": "dashed"
+   },
+   {
+    "id": "loop-node-N2",
+    "depth": 1,
+    "bg": "rgba(0, 127, 212, 0.16)",
+    "border": "rgba(128, 128, 128, 0.72)",
+    "borderStyle": "dashed"
+   },
+   {
+    "id": "loop-node-N3",
+    "depth": 2,
+    "bg": "rgba(89, 164, 249, 0.16)",
+    "border": "rgba(128, 128, 128, 0.82)",
+    "borderStyle": "dashed"
+   }
+  ],
+  "header": {
+   "border": "rgb(69, 69, 69)",
+   "id": "rgba(204, 204, 204, 0.7)",
+   "icon": "rgb(225, 225, 225)",
+   "kind": "rgb(225, 225, 225)",
+   "max": "rgba(204, 204, 204, 0.7)",
+   "chipBg": "color(srgb 0.501961 0.501961 0.501961 / 0.0418824)"
+  },
+  "headers": [
+   {
+    "id": "loop-node-N1",
+    "depth": 0,
+    "kind": "rgb(225, 225, 225)",
+    "icon": "rgb(225, 225, 225)",
+    "settings": "rgb(255, 255, 255)",
+    "idc": "rgba(204, 204, 204, 0.7)"
+   },
+   {
+    "id": "loop-node-N2",
+    "depth": 1,
+    "kind": "rgb(225, 225, 225)",
+    "icon": "rgb(225, 225, 225)",
+    "settings": "rgb(255, 255, 255)",
+    "idc": "rgba(204, 204, 204, 0.7)"
+   },
+   {
+    "id": "loop-node-N3",
+    "depth": 2,
+    "kind": "rgb(225, 225, 225)",
+    "icon": "rgb(225, 225, 225)",
+    "settings": "rgb(255, 255, 255)",
+    "idc": "rgba(204, 204, 204, 0.7)"
+   }
+  ],
+  "badge": {
+   "id": "m3a",
+   "color": "rgb(225, 225, 225)",
+   "bg": "color(srgb 0.501961 0.501961 0.501961 / 0.0628235)",
+   "loopDepth": 2,
+   "cardBg": "color(srgb 0.117647 0.117647 0.117647 / 0.5)",
+   "bodyBg": "color(srgb 0.34902 0.643137 0.976471 / 0.1)",
+   "idText": "rgb(225, 225, 225)"
+  },
+  "badges": [
+   {
+    "id": "m3a",
+    "color": "rgb(225, 225, 225)",
+    "bg": "color(srgb 0.501961 0.501961 0.501961 / 0.0628235)",
+    "loopDepth": 2,
+    "cardBg": "color(srgb 0.117647 0.117647 0.117647 / 0.5)",
+    "bodyBg": "color(srgb 0.34902 0.643137 0.976471 / 0.1)",
+    "idText": "rgb(225, 225, 225)"
+   },
+   {
+    "id": "m3b",
+    "color": "rgb(225, 225, 225)",
+    "bg": "color(srgb 0.501961 0.501961 0.501961 / 0.0628235)",
+    "loopDepth": 2,
+    "cardBg": "color(srgb 0.117647 0.117647 0.117647 / 0.5)",
+    "bodyBg": "color(srgb 0.34902 0.643137 0.976471 / 0.1)",
+    "idText": "rgb(225, 225, 225)"
+   },
+   {
+    "id": "m2",
+    "color": "rgb(225, 225, 225)",
+    "bg": "color(srgb 0.501961 0.501961 0.501961 / 0.0628235)",
+    "loopDepth": 1,
+    "cardBg": "color(srgb 0.117647 0.117647 0.117647 / 0.5)",
+    "bodyBg": "color(srgb 0 0.498039 0.831373 / 0.1)",
+    "idText": "rgb(225, 225, 225)"
+   },
+   {
+    "id": "m1",
+    "color": "rgb(225, 225, 225)",
+    "bg": "color(srgb 0.501961 0.501961 0.501961 / 0.0628235)",
+    "loopDepth": 0,
+    "cardBg": "color(srgb 0.117647 0.117647 0.117647 / 0.5)",
+    "bodyBg": "color(srgb 0.501961 0.501961 0.501961 / 0.034902)",
+    "idText": "rgb(225, 225, 225)"
+   }
+  ],
+  "resize": null,
+  "minimap": 0,
+  "grid": 0,
+  "numbers": {
+   "text": 10.38100762286638,
+   "border": 4.221144810391748,
+   "handleSrc": 3.958559793621815,
+   "handleTgt": 4.221144810391748,
+   "borderAlpha": 0.35,
+   "canvasText": 10.38100762286638
+  }
+ },
+ "light#3": {
+  "theia": {
+   "focusBorder": "rgb(0, 144, 241)",
+   "button-background": "rgb(0, 122, 204)",
+   "contrastBorder": "",
+   "panel-border": "rgba(128, 128, 128, 0.35)",
+   "editorWidget-border": "rgb(200, 200, 200)",
+   "button-secondaryBackground": "rgb(95, 106, 121)",
+   "editor-background": "rgb(255, 255, 255)",
+   "panel-background": "rgb(255, 255, 255)",
+   "foreground": "rgb(97, 97, 97)",
+   "editor-foreground": "rgb(0, 0, 0)",
+   "errorForeground": "rgb(161, 38, 13)",
+   "editorError-foreground": "rgb(229, 20, 0)",
+   "editorWarning-foreground": "rgb(191, 136, 3)",
+   "editorInfo-foreground": "rgb(0, 99, 211)",
+   "testing-iconPassed": "",
+   "charts-green": "rgb(56, 138, 52)",
+   "editorGutter-addedBackground": "rgb(72, 152, 93)",
+   "descriptionForeground": "rgb(113, 113, 113)",
+   "disabledForeground": "rgba(97, 97, 97, 0.5)",
+   "statusBar-background": "rgb(0, 122, 204)",
+   "sideBar-background": "rgb(243, 243, 243)",
+   "menubar-selectionBackground": "rgba(184, 184, 184, 0.31)",
+   "titleBar-activeBackground": "rgb(221, 221, 221)",
+   "activityBar-background": "rgb(236, 236, 236)",
+   "editorGroupHeader-tabsBackground": "rgb(243, 243, 243)"
+  },
+  "mui": {
+   "primary-main": "rgb(0, 144, 241)",
+   "primary-readable": "rgb(0, 101, 170)",
+   "secondary-readable": "rgb(50, 56, 64)",
+   "secondary-main": "rgb(95, 106, 121)",
+   "secondary-light": "rgb(127, 135, 147)",
+   "error-main": "rgb(229, 20, 0)",
+   "warning-main": "rgb(191, 136, 3)",
+   "info-main": "rgb(0, 99, 211)",
+   "success-main": "rgb(56, 138, 52)",
+   "text-primary": "rgb(97, 97, 97)",
+   "text-secondary": "rgb(113, 113, 113)",
+   "text-disabled": "rgba(97, 97, 97, 0.5)",
+   "divider": "rgb(200, 200, 200)",
+   "background-default": "rgb(255, 255, 255)",
+   "background-paper": "rgb(255, 255, 255)",
+   "action-hover": "rgb(232, 232, 232)",
+   "common-black": "rgb(0, 0, 0)"
+  },
+  "chrome": {
+   "body": "rgb(255, 255, 255)",
+   "statusBar": "rgb(0, 122, 204)",
+   "topPanel": "rgb(221, 221, 221)",
+   "leftPanel": "rgb(243, 243, 243)",
+   "mainPanel": "rgb(255, 255, 255)",
+   "bottom": "rgb(255, 255, 255)",
+   "activity": "rgb(236, 236, 236)"
+  },
+  "bodyClass": "monaco-enable-motion underline-links linux vs light-theia theia-light",
+  "scheme": "light",
+  "canvasOwnBg": "rgba(0, 0, 0, 0)",
+  "canvasBg": "rgb(255, 255, 255)",
+  "canvasPaintedBy": "continuum-workflow-editor:widget:file:///home/continuum/workspace/.ui-test-tmp/systest-mx27f6rm-theme-mNvYmc/nested.cwf",
+  "canvasColor": "rgb(97, 97, 97)",
+  "card": {
+   "id": "seed",
+   "border": "rgb(95, 106, 121)",
+   "bg": "color(srgb 1 1 1 / 0.5)",
+   "bodyBg": "rgba(0, 0, 0, 0)",
+   "width": "2px",
+   "style": "solid",
+   "radius": "10px",
+   "backdrop": "blur(8px)",
+   "text": "rgb(97, 97, 97)",
+   "w": 165,
+   "h": 65
+  },
+  "selected": {
+   "border": "rgb(0, 144, 241)",
+   "shadow": "color(srgb 0 0.564706 0.945098 / 0.4) 0px 0px 0px 2px, color(srgb 0 0.564706 0.945098 / 0.3) 0px 0px 20px 0px"
+  },
+  "handlesSource": [
+   "rgb(0, 144, 241)",
+   "rgb(0, 144, 241)",
+   "rgb(0, 144, 241)",
+   "rgb(0, 144, 241)",
+   "rgb(0, 144, 241)",
+   "rgb(0, 144, 241)",
+   "rgb(0, 144, 241)",
+   "rgb(0, 144, 241)",
+   "rgb(0, 144, 241)",
+   "rgb(0, 144, 241)"
+  ],
+  "handlesTarget": [
+   "rgb(95, 106, 121)",
+   "rgb(95, 106, 121)",
+   "rgb(95, 106, 121)",
+   "rgb(95, 106, 121)"
+  ],
+  "edge": {
+   "stroke": "rgb(0, 144, 241)",
+   "width": "2px"
+  },
+  "scopedEdge": {
+   "stroke": "rgb(127, 135, 147)"
+  },
+  "edgeDelivered": null,
+  "edgeBroken": null,
+  "edgePlainDash": "none",
+  "controls": {
+   "n": 4,
+   "bg": "rgb(255, 255, 255)",
+   "border": "rgb(95, 106, 121)",
+   "color": "rgb(97, 97, 97)",
+   "fill": "rgb(97, 97, 97)"
+  },
+  "loops": [
+   {
+    "id": "loop-node-N1",
+    "depth": 0,
+    "bg": "rgba(95, 106, 121, 0.16)",
+    "border": "rgba(95, 106, 121, 0.62)",
+    "borderStyle": "dashed"
+   },
+   {
+    "id": "loop-node-N2",
+    "depth": 1,
+    "bg": "rgba(0, 144, 241, 0.16)",
+    "border": "rgba(95, 106, 121, 0.72)",
+    "borderStyle": "dashed"
+   },
+   {
+    "id": "loop-node-N3",
+    "depth": 2,
+    "bg": "rgba(0, 99, 211, 0.16)",
+    "border": "rgba(95, 106, 121, 0.82)",
+    "borderStyle": "dashed"
+   }
+  ],
+  "header": {
+   "border": "rgb(200, 200, 200)",
+   "id": "rgb(113, 113, 113)",
+   "icon": "rgb(50, 56, 64)",
+   "kind": "rgb(50, 56, 64)",
+   "max": "rgb(113, 113, 113)",
+   "chipBg": "color(srgb 0.372549 0.415686 0.47451 / 0.12)"
+  },
+  "headers": [
+   {
+    "id": "loop-node-N1",
+    "depth": 0,
+    "kind": "rgb(50, 56, 64)",
+    "icon": "rgb(50, 56, 64)",
+    "settings": "rgba(0, 0, 0, 0.54)",
+    "idc": "rgb(113, 113, 113)"
+   },
+   {
+    "id": "loop-node-N2",
+    "depth": 1,
+    "kind": "rgb(50, 56, 64)",
+    "icon": "rgb(50, 56, 64)",
+    "settings": "rgba(0, 0, 0, 0.54)",
+    "idc": "rgb(113, 113, 113)"
+   },
+   {
+    "id": "loop-node-N3",
+    "depth": 2,
+    "kind": "rgb(50, 56, 64)",
+    "icon": "rgb(50, 56, 64)",
+    "settings": "rgba(0, 0, 0, 0.54)",
+    "idc": "rgb(113, 113, 113)"
+   }
+  ],
+  "badge": {
+   "id": "m3a",
+   "color": "rgb(50, 56, 64)",
+   "bg": "color(srgb 0.372549 0.415686 0.47451 / 0.18)",
+   "loopDepth": 2,
+   "cardBg": "color(srgb 1 1 1 / 0.5)",
+   "bodyBg": "color(srgb 0 0.388235 0.827451 / 0.1)",
+   "idText": "rgb(50, 56, 64)"
+  },
+  "badges": [
+   {
+    "id": "m3a",
+    "color": "rgb(50, 56, 64)",
+    "bg": "color(srgb 0.372549 0.415686 0.47451 / 0.18)",
+    "loopDepth": 2,
+    "cardBg": "color(srgb 1 1 1 / 0.5)",
+    "bodyBg": "color(srgb 0 0.388235 0.827451 / 0.1)",
+    "idText": "rgb(50, 56, 64)"
+   },
+   {
+    "id": "m3b",
+    "color": "rgb(50, 56, 64)",
+    "bg": "color(srgb 0.372549 0.415686 0.47451 / 0.18)",
+    "loopDepth": 2,
+    "cardBg": "color(srgb 1 1 1 / 0.5)",
+    "bodyBg": "color(srgb 0 0.388235 0.827451 / 0.1)",
+    "idText": "rgb(50, 56, 64)"
+   },
+   {
+    "id": "m2",
+    "color": "rgb(50, 56, 64)",
+    "bg": "color(srgb 0.372549 0.415686 0.47451 / 0.18)",
+    "loopDepth": 1,
+    "cardBg": "color(srgb 1 1 1 / 0.5)",
+    "bodyBg": "color(srgb 0 0.564706 0.945098 / 0.1)",
+    "idText": "rgb(50, 56, 64)"
+   },
+   {
+    "id": "m1",
+    "color": "rgb(50, 56, 64)",
+    "bg": "color(srgb 0.372549 0.415686 0.47451 / 0.18)",
+    "loopDepth": 0,
+    "cardBg": "color(srgb 1 1 1 / 0.5)",
+    "bodyBg": "color(srgb 0.372549 0.415686 0.47451 / 0.1)",
+    "idText": "rgb(50, 56, 64)"
+   }
+  ],
+  "resize": null,
+  "minimap": 0,
+  "grid": 0,
+  "numbers": {
+   "text": 6.193286162073998,
+   "border": 5.491218110343657,
+   "handleSrc": 3.3549121893076905,
+   "handleTgt": 5.491218110343657,
+   "borderAlpha": 1,
+   "canvasText": 6.193286162073998
+  }
+ },
+ "hc#4": {
+  "theia": {
+   "focusBorder": "rgb(243, 133, 24)",
+   "button-background": "rgb(0, 0, 0)",
+   "contrastBorder": "rgb(111, 195, 223)",
+   "panel-border": "rgb(111, 195, 223)",
+   "editorWidget-border": "rgb(111, 195, 223)",
+   "button-secondaryBackground": "",
+   "editor-background": "rgb(0, 0, 0)",
+   "panel-background": "rgb(0, 0, 0)",
+   "foreground": "rgb(255, 255, 255)",
+   "editor-foreground": "rgb(255, 255, 255)",
+   "errorForeground": "rgb(244, 135, 113)",
+   "editorError-foreground": "rgb(244, 135, 113)",
+   "editorWarning-foreground": "rgb(255, 211, 112)",
+   "editorInfo-foreground": "rgb(89, 164, 249)",
+   "testing-iconPassed": "",
+   "charts-green": "rgb(137, 209, 133)",
+   "editorGutter-addedBackground": "rgb(72, 126, 2)",
+   "descriptionForeground": "rgba(255, 255, 255, 0.7)",
+   "disabledForeground": "rgb(165, 165, 165)",
+   "statusBar-background": "",
+   "sideBar-background": "rgb(0, 0, 0)",
+   "menubar-selectionBackground": "",
+   "titleBar-activeBackground": "rgb(0, 0, 0)",
+   "activityBar-background": "rgb(0, 0, 0)",
+   "editorGroupHeader-tabsBackground": ""
+  },
+  "mui": {
+   "primary-main": "rgb(243, 133, 24)",
+   "primary-readable": "rgb(243, 133, 24)",
+   "secondary-readable": "rgb(236, 247, 251)",
+   "secondary-main": "rgb(111, 195, 223)",
+   "secondary-light": "rgb(139, 207, 229)",
+   "error-main": "rgb(244, 135, 113)",
+   "warning-main": "rgb(255, 211, 112)",
+   "info-main": "rgb(89, 164, 249)",
+   "success-main": "rgb(137, 209, 133)",
+   "text-primary": "rgb(255, 255, 255)",
+   "text-secondary": "rgba(255, 255, 255, 0.7)",
+   "text-disabled": "rgb(165, 165, 165)",
+   "divider": "rgb(111, 195, 223)",
+   "background-default": "rgb(0, 0, 0)",
+   "background-paper": "rgb(0, 0, 0)",
+   "action-hover": "rgba(255, 255, 255, 0.08)",
+   "common-black": "rgb(0, 0, 0)"
+  },
+  "chrome": {
+   "body": "rgb(0, 0, 0)",
+   "statusBar": "rgba(0, 0, 0, 0)",
+   "topPanel": "rgb(0, 0, 0)",
+   "leftPanel": "rgb(0, 0, 0)",
+   "mainPanel": "rgb(0, 0, 0)",
+   "bottom": "rgb(0, 0, 0)",
+   "activity": "rgb(0, 0, 0)"
+  },
+  "bodyClass": "monaco-enable-motion underline-links linux hc-black hc-theia theia-hc",
+  "scheme": "light",
+  "canvasOwnBg": "rgba(0, 0, 0, 0)",
+  "canvasBg": "rgb(0, 0, 0)",
+  "canvasPaintedBy": "continuum-workflow-editor:widget:file:///home/continuum/workspace/.ui-test-tmp/systest-mx27f6rm-theme-mNvYmc/nested.cwf",
+  "canvasColor": "rgb(255, 255, 255)",
+  "card": {
+   "id": "seed",
+   "border": "rgb(111, 195, 223)",
+   "bg": "color(srgb 0 0 0 / 0.5)",
+   "bodyBg": "rgba(0, 0, 0, 0)",
+   "width": "2px",
+   "style": "solid",
+   "radius": "10px",
+   "backdrop": "blur(8px)",
+   "text": "rgb(255, 255, 255)",
+   "w": 165,
+   "h": 65
+  },
+  "selected": {
+   "border": "rgb(243, 133, 24)",
+   "shadow": "color(srgb 0.952941 0.521569 0.0941176 / 0.4) 0px 0px 0px 2px, color(srgb 0.952941 0.521569 0.0941176 / 0.3) 0px 0px 20px 0px"
+  },
+  "handlesSource": [
+   "rgb(243, 133, 24)",
+   "rgb(243, 133, 24)",
+   "rgb(243, 133, 24)",
+   "rgb(243, 133, 24)",
+   "rgb(243, 133, 24)",
+   "rgb(243, 133, 24)",
+   "rgb(243, 133, 24)",
+   "rgb(243, 133, 24)",
+   "rgb(243, 133, 24)",
+   "rgb(243, 133, 24)"
+  ],
+  "handlesTarget": [
+   "rgb(111, 195, 223)",
+   "rgb(111, 195, 223)",
+   "rgb(111, 195, 223)",
+   "rgb(111, 195, 223)"
+  ],
+  "edge": {
+   "stroke": "rgb(243, 133, 24)",
+   "width": "2px"
+  },
+  "scopedEdge": {
+   "stroke": "rgb(139, 207, 229)"
+  },
+  "edgeDelivered": null,
+  "edgeBroken": null,
+  "edgePlainDash": "none",
+  "controls": {
+   "n": 4,
+   "bg": "rgb(0, 0, 0)",
+   "border": "rgb(111, 195, 223)",
+   "color": "rgb(255, 255, 255)",
+   "fill": "rgb(255, 255, 255)"
+  },
+  "loops": [
+   {
+    "id": "loop-node-N1",
+    "depth": 0,
+    "bg": "rgba(111, 195, 223, 0.16)",
+    "border": "rgba(111, 195, 223, 0.62)",
+    "borderStyle": "dashed"
+   },
+   {
+    "id": "loop-node-N2",
+    "depth": 1,
+    "bg": "rgba(243, 133, 24, 0.16)",
+    "border": "rgba(111, 195, 223, 0.72)",
+    "borderStyle": "dashed"
+   },
+   {
+    "id": "loop-node-N3",
+    "depth": 2,
+    "bg": "rgba(89, 164, 249, 0.16)",
+    "border": "rgba(111, 195, 223, 0.82)",
+    "borderStyle": "dashed"
+   }
+  ],
+  "header": {
+   "border": "rgb(111, 195, 223)",
+   "id": "rgba(255, 255, 255, 0.7)",
+   "icon": "rgb(236, 247, 251)",
+   "kind": "rgb(236, 247, 251)",
+   "max": "rgba(255, 255, 255, 0.7)",
+   "chipBg": "color(srgb 0.435294 0.764706 0.87451 / 0.12)"
+  },
+  "headers": [
+   {
+    "id": "loop-node-N1",
+    "depth": 0,
+    "kind": "rgb(236, 247, 251)",
+    "icon": "rgb(236, 247, 251)",
+    "settings": "rgb(255, 255, 255)",
+    "idc": "rgba(255, 255, 255, 0.7)"
+   },
+   {
+    "id": "loop-node-N2",
+    "depth": 1,
+    "kind": "rgb(236, 247, 251)",
+    "icon": "rgb(236, 247, 251)",
+    "settings": "rgb(255, 255, 255)",
+    "idc": "rgba(255, 255, 255, 0.7)"
+   },
+   {
+    "id": "loop-node-N3",
+    "depth": 2,
+    "kind": "rgb(236, 247, 251)",
+    "icon": "rgb(236, 247, 251)",
+    "settings": "rgb(255, 255, 255)",
+    "idc": "rgba(255, 255, 255, 0.7)"
+   }
+  ],
+  "badge": {
+   "id": "m3a",
+   "color": "rgb(236, 247, 251)",
+   "bg": "color(srgb 0.435294 0.764706 0.87451 / 0.18)",
+   "loopDepth": 2,
+   "cardBg": "color(srgb 0 0 0 / 0.5)",
+   "bodyBg": "color(srgb 0.34902 0.643137 0.976471 / 0.1)",
+   "idText": "rgb(236, 247, 251)"
+  },
+  "badges": [
+   {
+    "id": "m3a",
+    "color": "rgb(236, 247, 251)",
+    "bg": "color(srgb 0.435294 0.764706 0.87451 / 0.18)",
+    "loopDepth": 2,
+    "cardBg": "color(srgb 0 0 0 / 0.5)",
+    "bodyBg": "color(srgb 0.34902 0.643137 0.976471 / 0.1)",
+    "idText": "rgb(236, 247, 251)"
+   },
+   {
+    "id": "m3b",
+    "color": "rgb(236, 247, 251)",
+    "bg": "color(srgb 0.435294 0.764706 0.87451 / 0.18)",
+    "loopDepth": 2,
+    "cardBg": "color(srgb 0 0 0 / 0.5)",
+    "bodyBg": "color(srgb 0.34902 0.643137 0.976471 / 0.1)",
+    "idText": "rgb(236, 247, 251)"
+   },
+   {
+    "id": "m2",
+    "color": "rgb(236, 247, 251)",
+    "bg": "color(srgb 0.435294 0.764706 0.87451 / 0.18)",
+    "loopDepth": 1,
+    "cardBg": "color(srgb 0 0 0 / 0.5)",
+    "bodyBg": "color(srgb 0.952941 0.521569 0.0941176 / 0.1)",
+    "idText": "rgb(236, 247, 251)"
+   },
+   {
+    "id": "m1",
+    "color": "rgb(236, 247, 251)",
+    "bg": "color(srgb 0.435294 0.764706 0.87451 / 0.18)",
+    "loopDepth": 0,
+    "cardBg": "color(srgb 0 0 0 / 0.5)",
+    "bodyBg": "color(srgb 0.435294 0.764706 0.87451 / 0.1)",
+    "idText": "rgb(236, 247, 251)"
+   }
+  ],
+  "resize": null,
+  "minimap": 0,
+  "grid": 0,
+  "numbers": {
+   "text": 21,
+   "border": 10.547486796385837,
+   "handleSrc": 8.179138398544405,
+   "handleTgt": 10.547486796385837,
+   "borderAlpha": 1,
+   "canvasText": 21
+  }
+ },
+ "hcLight#5": {
+  "theia": {
+   "focusBorder": "rgb(0, 107, 189)",
+   "button-background": "rgb(15, 74, 133)",
+   "contrastBorder": "rgb(15, 74, 133)",
+   "panel-border": "rgb(15, 74, 133)",
+   "editorWidget-border": "rgb(15, 74, 133)",
+   "button-secondaryBackground": "rgb(255, 255, 255)",
+   "editor-background": "rgb(255, 255, 255)",
+   "panel-background": "rgb(255, 255, 255)",
+   "foreground": "rgb(41, 41, 41)",
+   "editor-foreground": "rgb(41, 41, 41)",
+   "errorForeground": "rgb(181, 32, 13)",
+   "editorError-foreground": "rgb(181, 32, 13)",
+   "editorWarning-foreground": "rgb(137, 85, 3)",
+   "editorInfo-foreground": "rgb(0, 99, 211)",
+   "testing-iconPassed": "",
+   "charts-green": "rgb(55, 78, 6)",
+   "editorGutter-addedBackground": "rgb(72, 152, 93)",
+   "descriptionForeground": "rgba(41, 41, 41, 0.7)",
+   "disabledForeground": "rgb(127, 127, 127)",
+   "statusBar-background": "",
+   "sideBar-background": "rgb(255, 255, 255)",
+   "menubar-selectionBackground": "",
+   "titleBar-activeBackground": "rgb(255, 255, 255)",
+   "activityBar-background": "rgb(255, 255, 255)",
+   "editorGroupHeader-tabsBackground": ""
+  },
+  "mui": {
+   "primary-main": "rgb(0, 107, 189)",
+   "primary-readable": "rgb(0, 95, 169)",
+   "secondary-readable": "rgb(8, 38, 69)",
+   "secondary-main": "rgb(15, 74, 133)",
+   "secondary-light": "rgb(63, 110, 157)",
+   "error-main": "rgb(181, 32, 13)",
+   "warning-main": "rgb(137, 85, 3)",
+   "info-main": "rgb(0, 99, 211)",
+   "success-main": "rgb(55, 78, 6)",
+   "text-primary": "rgb(41, 41, 41)",
+   "text-secondary": "rgba(41, 41, 41, 0.7)",
+   "text-disabled": "rgb(127, 127, 127)",
+   "divider": "rgb(15, 74, 133)",
+   "background-default": "rgb(255, 255, 255)",
+   "background-paper": "rgb(255, 255, 255)",
+   "action-hover": "rgba(15, 74, 133, 0.1)",
+   "common-black": "rgb(0, 0, 0)"
+  },
+  "chrome": {
+   "body": "rgb(255, 255, 255)",
+   "statusBar": "rgba(0, 0, 0, 0)",
+   "topPanel": "rgb(255, 255, 255)",
+   "leftPanel": "rgb(255, 255, 255)",
+   "mainPanel": "rgb(255, 255, 255)",
+   "bottom": "rgb(255, 255, 255)",
+   "activity": "rgb(255, 255, 255)"
+  },
+  "bodyClass": "monaco-enable-motion underline-links linux vs-dark hc-theia-light theia-hcLight",
+  "scheme": "light",
+  "canvasOwnBg": "rgba(0, 0, 0, 0)",
+  "canvasBg": "rgb(255, 255, 255)",
+  "canvasPaintedBy": "continuum-workflow-editor:widget:file:///home/continuum/workspace/.ui-test-tmp/systest-mx27f6rm-theme-mNvYmc/nested.cwf",
+  "canvasColor": "rgb(41, 41, 41)",
+  "card": {
+   "id": "seed",
+   "border": "rgb(15, 74, 133)",
+   "bg": "color(srgb 1 1 1 / 0.5)",
+   "bodyBg": "rgba(0, 0, 0, 0)",
+   "width": "2px",
+   "style": "solid",
+   "radius": "10px",
+   "backdrop": "blur(8px)",
+   "text": "rgb(41, 41, 41)",
+   "w": 165,
+   "h": 65
+  },
+  "selected": {
+   "border": "rgb(0, 107, 189)",
+   "shadow": "color(srgb 0 0.419608 0.741176 / 0.4) 0px 0px 0px 2px, color(srgb 0 0.419608 0.741176 / 0.3) 0px 0px 20px 0px"
+  },
+  "handlesSource": [
+   "rgb(0, 107, 189)",
+   "rgb(0, 107, 189)",
+   "rgb(0, 107, 189)",
+   "rgb(0, 107, 189)",
+   "rgb(0, 107, 189)",
+   "rgb(0, 107, 189)",
+   "rgb(0, 107, 189)",
+   "rgb(0, 107, 189)",
+   "rgb(0, 107, 189)",
+   "rgb(0, 107, 189)"
+  ],
+  "handlesTarget": [
+   "rgb(15, 74, 133)",
+   "rgb(15, 74, 133)",
+   "rgb(15, 74, 133)",
+   "rgb(15, 74, 133)"
+  ],
+  "edge": {
+   "stroke": "rgb(0, 107, 189)",
+   "width": "2px"
+  },
+  "scopedEdge": {
+   "stroke": "rgb(63, 110, 157)"
+  },
+  "edgeDelivered": null,
+  "edgeBroken": null,
+  "edgePlainDash": "none",
+  "controls": {
+   "n": 4,
+   "bg": "rgb(255, 255, 255)",
+   "border": "rgb(15, 74, 133)",
+   "color": "rgb(41, 41, 41)",
+   "fill": "rgb(41, 41, 41)"
+  },
+  "loops": [
+   {
+    "id": "loop-node-N1",
+    "depth": 0,
+    "bg": "rgba(15, 74, 133, 0.16)",
+    "border": "rgba(15, 74, 133, 0.62)",
+    "borderStyle": "dashed"
+   },
+   {
+    "id": "loop-node-N2",
+    "depth": 1,
+    "bg": "rgba(0, 107, 189, 0.16)",
+    "border": "rgba(15, 74, 133, 0.72)",
+    "borderStyle": "dashed"
+   },
+   {
+    "id": "loop-node-N3",
+    "depth": 2,
+    "bg": "rgba(0, 99, 211, 0.16)",
+    "border": "rgba(15, 74, 133, 0.82)",
+    "borderStyle": "dashed"
+   }
+  ],
+  "header": {
+   "border": "rgb(15, 74, 133)",
+   "id": "rgba(41, 41, 41, 0.7)",
+   "icon": "rgb(8, 38, 69)",
+   "kind": "rgb(8, 38, 69)",
+   "max": "rgba(41, 41, 41, 0.7)",
+   "chipBg": "color(srgb 0.0588235 0.290196 0.521569 / 0.12)"
+  },
+  "headers": [
+   {
+    "id": "loop-node-N1",
+    "depth": 0,
+    "kind": "rgb(8, 38, 69)",
+    "icon": "rgb(8, 38, 69)",
+    "settings": "rgba(0, 0, 0, 0.54)",
+    "idc": "rgba(41, 41, 41, 0.7)"
+   },
+   {
+    "id": "loop-node-N2",
+    "depth": 1,
+    "kind": "rgb(8, 38, 69)",
+    "icon": "rgb(8, 38, 69)",
+    "settings": "rgba(0, 0, 0, 0.54)",
+    "idc": "rgba(41, 41, 41, 0.7)"
+   },
+   {
+    "id": "loop-node-N3",
+    "depth": 2,
+    "kind": "rgb(8, 38, 69)",
+    "icon": "rgb(8, 38, 69)",
+    "settings": "rgba(0, 0, 0, 0.54)",
+    "idc": "rgba(41, 41, 41, 0.7)"
+   }
+  ],
+  "badge": {
+   "id": "m3a",
+   "color": "rgb(8, 38, 69)",
+   "bg": "color(srgb 0.0588235 0.290196 0.521569 / 0.18)",
+   "loopDepth": 2,
+   "cardBg": "color(srgb 1 1 1 / 0.5)",
+   "bodyBg": "color(srgb 0 0.388235 0.827451 / 0.1)",
+   "idText": "rgb(8, 38, 69)"
+  },
+  "badges": [
+   {
+    "id": "m3a",
+    "color": "rgb(8, 38, 69)",
+    "bg": "color(srgb 0.0588235 0.290196 0.521569 / 0.18)",
+    "loopDepth": 2,
+    "cardBg": "color(srgb 1 1 1 / 0.5)",
+    "bodyBg": "color(srgb 0 0.388235 0.827451 / 0.1)",
+    "idText": "rgb(8, 38, 69)"
+   },
+   {
+    "id": "m3b",
+    "color": "rgb(8, 38, 69)",
+    "bg": "color(srgb 0.0588235 0.290196 0.521569 / 0.18)",
+    "loopDepth": 2,
+    "cardBg": "color(srgb 1 1 1 / 0.5)",
+    "bodyBg": "color(srgb 0 0.388235 0.827451 / 0.1)",
+    "idText": "rgb(8, 38, 69)"
+   },
+   {
+    "id": "m2",
+    "color": "rgb(8, 38, 69)",
+    "bg": "color(srgb 0.0588235 0.290196 0.521569 / 0.18)",
+    "loopDepth": 1,
+    "cardBg": "color(srgb 1 1 1 / 0.5)",
+    "bodyBg": "color(srgb 0 0.419608 0.741176 / 0.1)",
+    "idText": "rgb(8, 38, 69)"
+   },
+   {
+    "id": "m1",
+    "color": "rgb(8, 38, 69)",
+    "bg": "color(srgb 0.0588235 0.290196 0.521569 / 0.18)",
+    "loopDepth": 0,
+    "cardBg": "color(srgb 1 1 1 / 0.5)",
+    "bodyBg": "color(srgb 0.0588235 0.290196 0.521569 / 0.1)",
+    "idText": "rgb(8, 38, 69)"
+   }
+  ],
+  "resize": null,
+  "minimap": 0,
+  "grid": 0,
+  "numbers": {
+   "text": 14.5481984654954,
+   "border": 8.98006020622079,
+   "handleSrc": 5.471738584821819,
+   "handleTgt": 8.98006020622079,
+   "borderAlpha": 1,
+   "canvasText": 14.5481984654954
+  }
+ },
+ "contDark#6": {
+  "theia": {
+   "focusBorder": "rgb(112, 86, 151)",
+   "button-background": "rgb(112, 86, 151)",
+   "contrastBorder": "",
+   "panel-border": "rgb(112, 86, 151)",
+   "editorWidget-border": "rgb(69, 69, 69)",
+   "button-secondaryBackground": "rgb(58, 61, 65)",
+   "editor-background": "rgb(54, 60, 80)",
+   "panel-background": "rgb(54, 60, 80)",
+   "foreground": "rgb(238, 231, 231)",
+   "editor-foreground": "rgb(212, 212, 212)",
+   "errorForeground": "rgb(241, 137, 127)",
+   "editorError-foreground": "rgb(241, 76, 76)",
+   "editorWarning-foreground": "rgb(204, 167, 0)",
+   "editorInfo-foreground": "rgb(89, 164, 249)",
+   "testing-iconPassed": "",
+   "charts-green": "rgb(137, 209, 133)",
+   "editorGutter-addedBackground": "rgb(72, 126, 2)",
+   "descriptionForeground": "rgba(238, 231, 231, 0.7)",
+   "disabledForeground": "rgba(204, 204, 204, 0.5)",
+   "statusBar-background": "rgb(112, 86, 151)",
+   "sideBar-background": "rgb(51, 56, 77)",
+   "menubar-selectionBackground": "rgba(90, 93, 94, 0.31)",
+   "titleBar-activeBackground": "rgb(51, 56, 77)",
+   "activityBar-background": "rgb(41, 45, 62)",
+   "editorGroupHeader-tabsBackground": "rgb(51, 56, 77)"
+  },
+  "mui": {
+   "primary-main": "rgb(112, 86, 151)",
+   "primary-readable": "rgb(213, 205, 226)",
+   "secondary-readable": "rgb(235, 231, 241)",
+   "secondary-main": "rgb(112, 86, 151)",
+   "secondary-light": "rgb(140, 119, 171)",
+   "error-main": "rgb(241, 76, 76)",
+   "warning-main": "rgb(204, 167, 0)",
+   "info-main": "rgb(89, 164, 249)",
+   "success-main": "rgb(137, 209, 133)",
+   "text-primary": "rgb(238, 231, 231)",
+   "text-secondary": "rgba(238, 231, 231, 0.7)",
+   "text-disabled": "rgba(204, 204, 204, 0.5)",
+   "divider": "rgb(69, 69, 69)",
+   "background-default": "rgb(54, 60, 80)",
+   "background-paper": "rgb(54, 60, 80)",
+   "action-hover": "rgb(69, 74, 94)",
+   "common-black": "rgb(0, 0, 0)"
+  },
+  "chrome": {
+   "body": "rgb(54, 60, 80)",
+   "statusBar": "rgb(112, 86, 151)",
+   "topPanel": "rgb(51, 56, 77)",
+   "leftPanel": "rgb(51, 56, 77)",
+   "mainPanel": "rgb(54, 60, 80)",
+   "bottom": "rgb(54, 60, 80)",
+   "activity": "rgb(41, 45, 62)"
+  },
+  "bodyClass": "monaco-enable-motion underline-links linux vs-dark continuum-dark theia-dark",
+  "scheme": "light",
+  "canvasOwnBg": "rgba(0, 0, 0, 0)",
+  "canvasBg": "rgb(54, 60, 80)",
+  "canvasPaintedBy": "continuum-workflow-editor:widget:file:///home/continuum/workspace/.ui-test-tmp/systest-mx27f6rm-theme-mNvYmc/nested.cwf",
+  "canvasColor": "rgb(238, 231, 231)",
+  "card": {
+   "id": "seed",
+   "border": "rgb(112, 86, 151)",
+   "bg": "color(srgb 0.211765 0.235294 0.313726 / 0.5)",
+   "bodyBg": "rgba(0, 0, 0, 0)",
+   "width": "2px",
+   "style": "solid",
+   "radius": "10px",
+   "backdrop": "blur(8px)",
+   "text": "rgb(238, 231, 231)",
+   "w": 165,
+   "h": 65
+  },
+  "selected": {
+   "border": "rgb(112, 86, 151)",
+   "shadow": "color(srgb 0.439216 0.337255 0.592157 / 0.4) 0px 0px 0px 2px, color(srgb 0.439216 0.337255 0.592157 / 0.3) 0px 0px 20px 0px"
+  },
+  "handlesSource": [
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)"
+  ],
+  "handlesTarget": [
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)",
+   "rgb(112, 86, 151)"
+  ],
+  "edge": {
+   "stroke": "rgb(112, 86, 151)",
+   "width": "2px"
+  },
+  "scopedEdge": {
+   "stroke": "rgb(140, 119, 171)"
+  },
+  "edgeDelivered": null,
+  "edgeBroken": null,
+  "edgePlainDash": "none",
+  "controls": {
+   "n": 4,
+   "bg": "rgb(54, 60, 80)",
+   "border": "rgb(112, 86, 151)",
+   "color": "rgb(238, 231, 231)",
+   "fill": "rgb(238, 231, 231)"
+  },
+  "loops": [
+   {
+    "id": "loop-node-N1",
+    "depth": 0,
+    "bg": "rgba(112, 86, 151, 0.16)",
+    "border": "rgba(112, 86, 151, 0.62)",
+    "borderStyle": "dashed"
+   },
+   {
+    "id": "loop-node-N2",
+    "depth": 1,
+    "bg": "rgba(89, 164, 249, 0.16)",
+    "border": "rgba(112, 86, 151, 0.72)",
+    "borderStyle": "dashed"
+   },
+   {
+    "id": "loop-node-N3",
+    "depth": 2,
+    "bg": "rgba(137, 209, 133, 0.16)",
+    "border": "rgba(112, 86, 151, 0.82)",
+    "borderStyle": "dashed"
+   }
+  ],
+  "header": {
+   "border": "rgb(69, 69, 69)",
+   "id": "rgba(238, 231, 231, 0.7)",
+   "icon": "rgb(235, 231, 241)",
+   "kind": "rgb(235, 231, 241)",
+   "max": "rgba(238, 231, 231, 0.7)",
+   "chipBg": "color(srgb 0.439216 0.337255 0.592157 / 0.12)"
+  },
+  "headers": [
+   {
+    "id": "loop-node-N1",
+    "depth": 0,
+    "kind": "rgb(235, 231, 241)",
+    "icon": "rgb(235, 231, 241)",
+    "settings": "rgb(255, 255, 255)",
+    "idc": "rgba(238, 231, 231, 0.7)"
+   },
+   {
+    "id": "loop-node-N2",
+    "depth": 1,
+    "kind": "rgb(235, 231, 241)",
+    "icon": "rgb(235, 231, 241)",
+    "settings": "rgb(255, 255, 255)",
+    "idc": "rgba(238, 231, 231, 0.7)"
+   },
+   {
+    "id": "loop-node-N3",
+    "depth": 2,
+    "kind": "rgb(235, 231, 241)",
+    "icon": "rgb(235, 231, 241)",
+    "settings": "rgb(255, 255, 255)",
+    "idc": "rgba(238, 231, 231, 0.7)"
+   }
+  ],
+  "badge": {
+   "id": "m3a",
+   "color": "rgb(235, 231, 241)",
+   "bg": "color(srgb 0.439216 0.337255 0.592157 / 0.18)",
+   "loopDepth": 2,
+   "cardBg": "color(srgb 0.211765 0.235294 0.313726 / 0.5)",
+   "bodyBg": "color(srgb 0.537255 0.819608 0.521569 / 0.1)",
+   "idText": "rgb(235, 231, 241)"
+  },
+  "badges": [
+   {
+    "id": "m3a",
+    "color": "rgb(235, 231, 241)",
+    "bg": "color(srgb 0.439216 0.337255 0.592157 / 0.18)",
+    "loopDepth": 2,
+    "cardBg": "color(srgb 0.211765 0.235294 0.313726 / 0.5)",
+    "bodyBg": "color(srgb 0.537255 0.819608 0.521569 / 0.1)",
+    "idText": "rgb(235, 231, 241)"
+   },
+   {
+    "id": "m3b",
+    "color": "rgb(235, 231, 241)",
+    "bg": "color(srgb 0.439216 0.337255 0.592157 / 0.18)",
+    "loopDepth": 2,
+    "cardBg": "color(srgb 0.211765 0.235294 0.313726 / 0.5)",
+    "bodyBg": "color(srgb 0.537255 0.819608 0.521569 / 0.1)",
+    "idText": "rgb(235, 231, 241)"
+   },
+   {
+    "id": "m2",
+    "color": "rgb(235, 231, 241)",
+    "bg": "color(srgb 0.439216 0.337255 0.592157 / 0.18)",
+    "loopDepth": 1,
+    "cardBg": "color(srgb 0.211765 0.235294 0.313726 / 0.5)",
+    "bodyBg": "color(srgb 0.34902 0.643137 0.976471 / 0.1)",
+    "idText": "rgb(235, 231, 241)"
+   },
+   {
+    "id": "m1",
+    "color": "rgb(235, 231, 241)",
+    "bg": "color(srgb 0.439216 0.337255 0.592157 / 0.18)",
+    "loopDepth": 0,
+    "cardBg": "color(srgb 0.211765 0.235294 0.313726 / 0.5)",
+    "bodyBg": "color(srgb 0.439216 0.337255 0.592157 / 0.1)",
+    "idText": "rgb(235, 231, 241)"
+   }
+  ],
+  "resize": null,
+  "minimap": 0,
+  "grid": 0,
+  "numbers": {
+   "text": 8.973103670805303,
+   "border": 1.8066047463073747,
+   "handleSrc": 1.8066047463073747,
+   "handleTgt": 1.8066047463073747,
+   "borderAlpha": 1,
+   "canvasText": 8.973103670805303
+  }
+ }
+}

@@ -1,15 +1,17 @@
-// Browser scenarios for the Loop node (CONTNM-180), part 1: palette drop, membership, move, resize.
+// Browser scenarios for the Loop node, part 1: palette drop, membership, move, resize, collapse, delete.
 //
-// Run (workbench with the loop changes serving; platform from `make up`):
-//   WORKBENCH_URL=http://127.0.0.1:3003 SHOT_DIR=/path/to/screenshots node suites/ui/loops.mjs
+// Run (workbench with the loop changes serving; platform from `make up`; streaming proxy in front, see proxy.mjs):
+//   WORKBENCH_URL=http://127.0.0.1:3013 PASSTHROUGH=1 SHOT_DIR=/abs/path/to/screenshots node suites/ui/loops.mjs
 // Env: see lib.mjs. Needs Node 20+ and puppeteer (PUPPETEER_PATH). Test data lives in a fresh temp workspace
-// `systest-<runId>-loops-*` that is removed at the end. Exit code 1 when any scenario fails.
+// `docker/example-workflows/.ui-test-tmp/systest-<runId>-loops-*` (the folder the compose workbench mounts) that is removed at the end. Exit code 1 when any check fails. A real run takes about 4 minutes.
+//   ONLY=palette|badge|delete|reload  (comma list). `badge`, `delete` and `reload` read files that `palette` saves, so they need `palette` too.
 import fs from 'node:fs';
 import path from 'node:path';
-import { launch, record, results, shot, sleep, makeWorkspace, openWorkflow, openPalette, dragFromPalette, canvasNodes, zoomOut, drag, readCwf, connect, dblclick, openFile, saveWorkflow } from './lib.mjs';
+import { launch, record, shot, sleep, makeWorkspace, removeWorkspace, openWorkflow, openPalette, dragFromPalette, canvasNodes, zoomOut, drag, readCwf, connect, dblclick, saveWorkflow, runScenarios, finishSuite, widenLoop, FULL_HEADER_LOOP_WIDTH } from './lib.mjs';
 
 const runId = Date.now().toString(36);
 const ws = makeWorkspace(runId);
+process.on('exit', () => removeWorkspace(ws));
 const EMPTY = { id: 'e1', name: 'x.cwf', active: false, nodes: [], edges: [] };
 const near = (a, b, tol = 6) => Math.abs(a - b) <= tol;
 const nodeOf = (cwf, id) => cwf.nodes.find((n) => n.id === id);
@@ -25,7 +27,7 @@ const dragAndSave = async (page, from, to, steps) => {
 async function scenarioPaletteAndMembership() {
   const file = path.join(ws, 'drop.cwf');
   fs.writeFileSync(file, JSON.stringify(EMPTY));
-  const { browser, page, errs } = await launch();
+  const { browser, page } = await launch();
   try {
     await openWorkflow(page, ws, 'drop.cwf');
     await openPalette(page);
@@ -170,16 +172,17 @@ async function scenarioPaletteAndMembership() {
       && Math.abs(h.x - h.expected.x) <= 3 && Math.abs(h.y - h.expected.y) <= 3);
     record('Loop', 'selected Loop shows four visible corner resize handles positioned on its corners', cornersVisible, JSON.stringify(cornerState));
     await shot(page, '15-loop-selected-resizer-handles');
-    const br = handles.find((h) => /bottom/.test(h.cls) && /right/.test(h.cls)) || handles[handles.length - 1];
     const cornerMetrics = await page.evaluate(() => {
       const handle = [...document.querySelectorAll('.loop-resize-handle')].find((item) => /bottom/.test(item.className) && /right/.test(item.className));
       const rect = handle.getBoundingClientRect();
       const hitArea = getComputedStyle(handle, '::before');
+      const own = getComputedStyle(handle);
       return {
         x: rect.x + rect.width / 2 + 9,
         y: rect.y + rect.height / 2 + 9,
-        visibleWidth: rect.width,
-        visibleHeight: rect.height,
+        // The handle's own size in CSS pixels. Its on-screen size is that times the canvas zoom, so it is not comparable with a fixed pixel count.
+        cssWidth: Number.parseFloat(own.width),
+        cssHeight: Number.parseFloat(own.height),
         hitWidth: Number.parseFloat(hitArea.width),
         hitHeight: Number.parseFloat(hitArea.height),
       };
@@ -192,7 +195,7 @@ async function scenarioPaletteAndMembership() {
         cursor: target ? getComputedStyle(target).cursor : '',
       };
     }, cornerMetrics);
-    record('Loop', 'corner resize hit area is larger than its small visible handle and keeps its resize cursor', cornerMetrics.visibleWidth <= 10 && cornerMetrics.visibleHeight <= 10 && cornerMetrics.hitWidth >= 22 && cornerMetrics.hitHeight >= 22 && cornerTarget.resizeHandle && cornerTarget.cursor === 'nwse-resize', JSON.stringify({ ...cornerMetrics, ...cornerTarget }));
+    record('Loop', 'corner resize hit area is larger than its small visible handle and keeps its resize cursor', cornerMetrics.cssWidth <= 10 && cornerMetrics.cssHeight <= 10 && cornerMetrics.hitWidth >= 22 && cornerMetrics.hitHeight >= 22 && cornerTarget.resizeHandle && cornerTarget.cursor === 'nwse-resize', JSON.stringify({ ...cornerMetrics, ...cornerTarget }));
 
     const Lr = await box(loop.id);
     const cornerStart = { x: cornerMetrics.x, y: cornerMetrics.y };
@@ -260,7 +263,6 @@ async function scenarioPaletteAndMembership() {
 
     // ---- edges across the boundary: A(outside) -> B(member); B -> C(outside)
     await page.evaluate(() => window.getSelection()?.removeAllRanges());
-    const Lc = await box(loop.id);
     const bro = await page.evaluate(() => { const h = [...document.querySelectorAll('.loop-resize-handle')].find((x) => /bottom/.test(x.className) && /right/.test(x.className)); const r = h?.getBoundingClientRect(); return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
     if (bro) await dragAndSave(page, bro, { x: bro.x + 260, y: bro.y + 120 }, 16);
     await page.mouse.click(60, 200); await sleep(300); // deselect
@@ -284,14 +286,20 @@ async function scenarioPaletteAndMembership() {
     record('Loop', 'editor: connecting handles creates edges, including across the loop boundary (outside->member, member->outside)', okA && okB && cwf.edges.length === 2, cwf.edges.map(edgeKey).join(' | '));
     record('Loop', 'stored edges name only ordinary nodes, never the loop', cwf.edges.every((e) => e.source !== loop.id && e.target !== loop.id));
     await shot(page, '19-edges-across-boundary');
-    // cycle across the boundary: member -> C -> member2 must be refused
+    // A member -> outside node -> another member chain is a cycle at loop level and must be refused. A drag that merely missed its
+    // target would also leave two edges, so the same target handle is then connected from a legal source: that must be accepted.
     const okC = await connect(page, C.id, 'high', D.id, 'data');
     await sleep(800);
     await saveWorkflow(page);
     cwf = await readCwf(file, () => true);
     const toast = await page.evaluate(() => [...document.querySelectorAll('.theia-notification-list-item, .theia-notification-message, .MuiSnackbar-root, [role="alert"]')].map((e) => e.innerText.trim()).filter(Boolean));
-    record('Loop', 'a connection that makes X1 -> Y -> X2 across the loop boundary (member -> outside -> member) is refused (no edge stored)', okC && cwf.edges.length === 2, `edges=${cwf.edges.length} notifications=${JSON.stringify(toast)}`);
+    record('Loop', 'a connection that makes X1 -> Y -> X2 across the loop boundary (member -> outside -> member) is refused (no edge stored)', okC && cwf.edges.length === 2, `reachedHandles=${okC} edges=${cwf.edges.length} notifications=${JSON.stringify(toast)}`);
     await shot(page, '20-cycle-refused');
+    const okControl = await connect(page, outer.id, 'low', D.id, 'data');
+    await saveWorkflow(page);
+    cwf = await readCwf(file, (c) => c.edges.length >= 3);
+    record('Loop', 'positive control: the same target handle accepts a legal connection (outside -> member), so the refusal above came from the cycle rule, not from a missed drag',
+      okControl && cwf.edges.length === 3 && cwf.edges.some((e) => e.source === outer.id && e.sourceHandle === 'low' && e.target === D.id), cwf.edges.map(edgeKey).join(' | '));
 
     // ---- collapse / expand 
     const rawBefore = fs.readFileSync(file, 'utf8');
@@ -349,13 +357,12 @@ async function scenarioPaletteAndMembership() {
       `target ${Math.round(overDropPoint.x)},${Math.round(overDropPoint.y)}; final ${Math.round(overFinalBox.cx)},${Math.round(overFinalBox.cy)}; saved ${JSON.stringify(nodeOf(overCwf, inner.id)?.position)}`,
     );
     await shot(page, '13-member-dragout-over-another-node');
-    return { file, loopId: loop.id, innerId: inner.id, outerId: outer.id, errs };
   } finally { await browser.close(); }
 }
 
 async function scenarioReloadAndDialog() {
   const file = path.join(ws, 'reload.cwf');
-  const { browser, page, errs } = await launch();
+  const { browser, page } = await launch();
   try {
     await openWorkflow(page, ws, 'reload.cwf');
     await sleep(1500);
@@ -365,16 +372,16 @@ async function scenarioReloadAndDialog() {
     const toggle = await page.evaluate((id) => document.querySelector(`[data-testid="loop-node-${id}"] [data-testid="loop-collapse-toggle"]`)?.getAttribute('aria-expanded'), loop.id);
     record('Loop', 'after closing and reopening the workflow the loop is still collapsed (members hidden)', toggle === 'false' && vis.length === 3, `aria-expanded=${toggle} visible=${JSON.stringify(vis)}`);
     await shot(page, '23-reopened-collapsed');
-    // open the properties dialog
+    // open the properties dialog with a real double click on the collapsed box
     const L = (await canvasNodes(page)).find((n) => n.type === 'Loop');
     await dblclick(page, L.x + L.w * 0.5, L.y + L.h * 0.5);
     await sleep(2500);
     await shot(page, '30-dialog-default');
-    const dlg = await page.evaluate(() => { const d = document.querySelector('[role="dialog"], .MuiDialog-root'); return d ? d.innerText.slice(0, 1500) : null; });
-    console.log('DIALOG:', JSON.stringify(dlg));
-    const tids = await page.evaluate(() => [...document.querySelectorAll('[data-testid]')].map((e) => e.dataset.testid).filter((t) => /loop/.test(t)));
-    console.log('loop testids:', JSON.stringify(tids));
-    return { errs };
+    const dlg = await page.evaluate(() => {
+      const d = document.querySelector('[role="dialog"], .MuiDialog-root');
+      return d && { text: d.innerText.replace(/\s+/g, ' ').slice(0, 300), condition: !!d.querySelector('[data-testid^="loop-condition"]') };
+    });
+    record('Loop', 'double-clicking the collapsed Loop opens its properties dialog with the Condition control', !!dlg && dlg.condition, JSON.stringify(dlg));
   } finally { await browser.close(); }
 }
 
@@ -384,8 +391,7 @@ async function scenarioDelete() {
   const loopId = base.nodes.find((n) => n.type === 'Loop').id;
   for (const n of base.nodes) if (n.id === loopId) n.data.collapsed = false;
   for (const name of ['delcancel', 'delkeep', 'delmembers']) fs.writeFileSync(path.join(ws, name + '.cwf'), JSON.stringify(base));
-  let { browser, page, errs } = await launch();
-  const out = {};
+  let { browser, page } = await launch();
   try {
     await openWorkflow(page, ws, 'delcancel.cwf');
     const askDelete = async () => {
@@ -422,35 +428,29 @@ async function scenarioDelete() {
     await shot(page, '42-delete-members');
     const d = await readCwf(path.join(ws, 'delmembers.cwf'), (x) => x.nodes.length < base.nodes.length - 1 || x.nodes.length === base.nodes.length - 1 - members.length);
     record('Loop', 'Delete members: loop and its members removed, outside nodes kept', d && d.nodes.length === base.nodes.length - 1 - members.length, 'nodes=' + (d && d.nodes.map((n) => n.id)));
-    return { errs };
   } finally { await browser.close(); }
 }
 
-/** a condition the builder cannot represent still shows as CEL text with a warning badge. */
+/** A condition the builder cannot represent still shows as CEL text with a warning badge in the Loop header. */
 async function scenarioBadge() {
   const base = JSON.parse(fs.readFileSync(path.join(ws, 'reload.cwf'), 'utf8'));
-  const loop = base.nodes.find((n) => n.type === 'Loop');
+  const loop = widenLoop(base.nodes.find((n) => n.type === 'Loop'), FULL_HEADER_LOOP_WIDTH, 320); // a narrow header hides the badge on purpose
   loop.data.collapsed = false;
   loop.data.properties.condition = 'vars["a"].exists(x, x > 1) && size(vars["b"]) > 2';
   fs.writeFileSync(path.join(ws, 'badge.cwf'), JSON.stringify(base));
-  const { browser, page, errs } = await launch();
+  const { browser, page } = await launch();
   try {
     await openWorkflow(page, ws, 'badge.cwf');
     const txt = await page.evaluate((id) => document.querySelector(`[data-testid="loop-node-${id}"]`)?.innerText, loop.id);
-    const html = await page.evaluate((id) => [...document.querySelectorAll(`[data-testid="loop-node-${id}"] [title], [data-testid="loop-node-${id}"] svg`)].map((e) => (e.getAttribute('title') || e.getAttribute('data-testid') || e.tagName)).slice(0, 10), loop.id);
     record('Loop', 'a CEL condition the builder cannot represent shows the "CEL-only expression" warning on the loop', /CEL-only expression/.test(txt || ''), JSON.stringify(txt));
     await shot(page, '50-badge');
-    return { errs };
   } finally { await browser.close(); }
 }
 
-try {
-  const s = await scenarioPaletteAndMembership();
-  console.log('errors:', s.errs.length); s.errs.slice(0, 10).forEach((e) => console.log('  ', e));
-  const s4 = await scenarioBadge();
-  const s3 = await scenarioDelete();
-  const s2 = await scenarioReloadAndDialog();
-  console.log('errors2:', s2.errs.length); s2.errs.slice(0, 10).forEach((e) => console.log('  ', e));
-} catch (e) { console.log('SCENARIO ERROR', e.stack); record('Scenario', 'scenario crashed', false, e.message); }
-finally { fs.rmSync(ws, { recursive: true, force: true }); }
-process.exit(results.some((r) => !r.ok) ? 1 : 0);
+await runScenarios('loops', [
+  { name: 'palette', run: async () => { await scenarioPaletteAndMembership(); } },
+  { name: 'badge', run: scenarioBadge, requires: ['palette'] },
+  { name: 'delete', run: scenarioDelete, requires: ['palette'] },
+  { name: 'reload', run: scenarioReloadAndDialog, requires: ['palette'] },
+]);
+finishSuite('loops');

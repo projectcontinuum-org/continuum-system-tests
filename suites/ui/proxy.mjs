@@ -1,19 +1,24 @@
 // Streaming reverse proxy for the UI suites (no response buffering, so the run viewer's live updates work).
 //   node suites/ui/proxy.mjs            # listens on 3013 (PROXY_PORT), forwards to the workbench (WORKBENCH_UPSTREAM, default
-//                                       # http://127.0.0.1:3003); /api-server/* -> API_SERVER_URL, /credentials-server/* -> CREDENTIALS_URL
+//                                       # http://127.0.0.1:3002); /api-server/* -> API_SERVER_URL, /credentials-manager/* -> CREDENTIALS_URL,
+//                                       # /mqtt (WebSocket) -> MQTT_WS_URL (default mosquitto's WebSocket port 31884)
 // Then run a suite with: WORKBENCH_URL=http://127.0.0.1:3013 PASSTHROUGH=1 node suites/ui/loops-dialog.mjs
+//
+// It forwards methods, paths and headers untouched (only Host is set, Origin and Referer are dropped), so it never changes what the
+// browser asked for. An error status such as the api-server's 406 for a cancel is the platform's answer, not the proxy's.
 import http from 'node:http';
 import net from 'node:net';
 
 const PORT = Number(process.env.PROXY_PORT || 3013);
-const WB = new URL(process.env.WORKBENCH_UPSTREAM || 'http://127.0.0.1:3003');
+const WB = new URL(process.env.WORKBENCH_UPSTREAM || 'http://127.0.0.1:3002');
 const API = new URL(process.env.API_SERVER_URL || 'http://127.0.0.1:8080');
 const CRED = new URL(process.env.CREDENTIALS_URL || 'http://127.0.0.1:8083');
 const MQTT = new URL(process.env.MQTT_WS_URL || 'http://127.0.0.1:31884'); // mosquitto WebSocket listener, served at /mqtt (the viewer's live updates)
 
+// The workbench calls the credentials service under /credentials-manager (ApiConfig.ts; the compose nginx strips the same prefix).
 function route(url) {
   if (/^\/mqtt(\?|$|\/)/.test(url)) return { t: MQTT, path: url };
-  const m = url.match(/^\/(api-server|credentials-server)(\/.*)?$/);
+  const m = url.match(/^\/(api-server|credentials-manager)(\/.*)?$/);
   if (m) return { t: m[1] === 'api-server' ? API : CRED, path: m[2] || '/' };
   return { t: WB, path: url };
 }
