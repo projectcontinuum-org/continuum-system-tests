@@ -36,7 +36,7 @@ async function scenarioPaletteAndMembership() {
     let cwf = await readCwf(file, (c) => c.nodes.length === 1);
     const loop = cwf.nodes[0];
     record('Loop', 'palette drop creates one node of type Loop', loop?.type === 'Loop', JSON.stringify({ type: loop?.type, w: loop?.width, h: loop?.height }));
-    record('Loop', 'default size 520x320, no parent, default condition', loop?.width === 520 && loop?.height === 320 && !loop?.parentNode && loop?.data?.properties?.condition === 'vars["hasMore"] == true');
+    record('Loop', 'default size 520x320, no parent, default condition', loop?.width === 520 && loop?.height === 320 && !loop?.parentId && loop?.data?.properties?.condition === 'vars["hasMore"] == true');
     record('Loop', 'Loop persisted as data.nodeModel org.projectcontinuum.core.builtin.Loop', loop?.data?.nodeModel === 'org.projectcontinuum.core.builtin.Loop');
     await zoomOut(page, 3);
     const hasTid = await page.$(`[data-testid="loop-node-${loop.id}"]`);
@@ -47,7 +47,7 @@ async function scenarioPaletteAndMembership() {
     await dropAndSave(page, 'Conditional Splitter', L.cx, L.cy + L.h * 0.15);
     cwf = await readCwf(file, (c) => c.nodes.length === 2);
     const inner = cwf.nodes.find((n) => n.type !== 'Loop');
-    record('Loop', 'node dropped inside the box gets parentNode = loop id', inner?.parentNode === loop.id, `parentNode=${inner?.parentNode}`);
+    record('Loop', 'node dropped inside the box gets parentId = loop id', inner?.parentId === loop.id, `parentId=${inner?.parentId}`);
     record('Loop', 'member position is relative (inside 0..520 x 0..320)', inner && inner.position.x >= -5 && inner.position.x < 520 && inner.position.y >= -5 && inner.position.y < 320, JSON.stringify(inner?.position));
     record('Loop', 'loop is stored before its member', cwf.nodes[0].id === loop.id);
     // member dropped outside
@@ -56,7 +56,7 @@ async function scenarioPaletteAndMembership() {
     await dropAndSave(page, 'Conditional Splitter', Math.max(120, L2.x - 150), L2.cy);
     cwf = await readCwf(file, (c) => c.nodes.length === 3);
     const outer = cwf.nodes.find((n) => n.type !== 'Loop' && n.id !== inner.id);
-    record('Loop', 'node dropped outside the box has no parentNode', outer && !outer.parentNode, `parentNode=${outer?.parentNode}`);
+    record('Loop', 'node dropped outside the box has no parentId', outer && !outer.parentId, `parentId=${outer?.parentId}`);
     await shot(page, '12-outer-node');
 
     const box = async (id) => (await canvasNodes(page)).find((n) => n.id === id);
@@ -64,27 +64,27 @@ async function scenarioPaletteAndMembership() {
     const outerBeforeIsolation = await box(outer.id);
     const isolatedDrop = { x: Math.max(160, loopBeforeIsolation.x - outerBeforeIsolation.w / 2 - 60), y: loopBeforeIsolation.cy };
     await dragAndSave(page, { x: outerBeforeIsolation.cx, y: outerBeforeIsolation.cy }, isolatedDrop);
-    cwf = await readCwf(file, (c) => !nodeOf(c, outer.id)?.parentNode);
+    cwf = await readCwf(file, (c) => !nodeOf(c, outer.id)?.parentId);
 
     // z-order / appearance probe (member must not be painted under the loop's translucent body)
     const z = await page.evaluate((ids) => ids.map((id) => { const e = document.querySelector(`.react-flow__node[data-id="${id}"]`); return { id, z: getComputedStyle(e).zIndex }; }), [loop.id, inner.id, outer.id]);
     console.log('z-index', JSON.stringify(z));
 
-    // drag the member out of the box -> parentNode cleared, absolute position kept (it lands where it was dropped)
+    // drag the member out of the box -> parentId cleared, absolute position kept (it lands where it was dropped)
     let M = await box(inner.id); const Lb = await box(loop.id);
     const target = { x: Lb.x + Lb.w + 220, y: Lb.cy + 120 };
     await dragAndSave(page, { x: M.cx, y: M.cy }, target);
-    cwf = await readCwf(file, (c) => !nodeOf(c, inner.id)?.parentNode);
+    cwf = await readCwf(file, (c) => !nodeOf(c, inner.id)?.parentId);
     const out = nodeOf(cwf, inner.id);
     M = await box(inner.id);
-    record('Loop', 'dragging a member out of the box clears parentNode', !out?.parentNode, `parentNode=${out?.parentNode}`);
+    record('Loop', 'dragging a member out of the box clears parentId', !out?.parentId, `parentId=${out?.parentId}`);
     record('Loop', 'the dragged-out node keeps its absolute position (DOM box moved by the drag delta, saved x,y = absolute)', near(M.cx, target.x, 8) && near(M.cy, target.y, 8) && out.position.x > nodeOf(cwf, loop.id).position.x + 520, `dom centre ${Math.round(M.cx)},${Math.round(M.cy)} want ${Math.round(target.x)},${Math.round(target.y)}; saved ${JSON.stringify(out?.position)}`);
     await shot(page, '13-member-dragged-out');
 
     // Drag out from every side and over an existing node; the final center must match the pointer drop point.
     let resetBox = await box(loop.id);
     await dragAndSave(page, { x: M.cx, y: M.cy }, { x: resetBox.cx, y: resetBox.cy + resetBox.h * 0.2 });
-    cwf = await readCwf(file, (c) => nodeOf(c, inner.id)?.parentNode === loop.id);
+    cwf = await readCwf(file, (c) => nodeOf(c, inner.id)?.parentId === loop.id);
 
     const directionalDrops = [
       ['right', () => ({ x: Lb.x + Lb.w + 90, y: Lb.cy })],
@@ -96,26 +96,26 @@ async function scenarioPaletteAndMembership() {
       M = await box(inner.id);
       const dropPoint = pointForTarget();
       await dragAndSave(page, { x: M.cx, y: M.cy }, dropPoint);
-      cwf = await readCwf(file, (c) => !nodeOf(c, inner.id)?.parentNode);
+      cwf = await readCwf(file, (c) => !nodeOf(c, inner.id)?.parentId);
       const finalBox = await box(inner.id);
       record(
         '',
         `dragging a member ${direction} preserves the mouse drop position`,
-        !nodeOf(cwf, inner.id)?.parentNode && near(finalBox.cx, dropPoint.x, 5) && near(finalBox.cy, dropPoint.y, 5),
+        !nodeOf(cwf, inner.id)?.parentId && near(finalBox.cx, dropPoint.x, 5) && near(finalBox.cy, dropPoint.y, 5),
         `drop ${Math.round(dropPoint.x)},${Math.round(dropPoint.y)}; final ${Math.round(finalBox.cx)},${Math.round(finalBox.cy)}; saved ${JSON.stringify(nodeOf(cwf, inner.id)?.position)}`,
       );
       await shot(page, `13-member-dragout-${direction}`);
       const currentLoop = await box(loop.id);
       await dragAndSave(page, { x: finalBox.cx, y: finalBox.cy }, { x: currentLoop.cx, y: currentLoop.cy + currentLoop.h * 0.2 });
-      cwf = await readCwf(file, (c) => nodeOf(c, inner.id)?.parentNode === loop.id);
+      cwf = await readCwf(file, (c) => nodeOf(c, inner.id)?.parentId === loop.id);
     }
 
     // drag it back in
     const L3 = await box(loop.id);
     M = await box(inner.id);
     await dragAndSave(page, { x: M.cx, y: M.cy }, { x: L3.cx, y: L3.cy + L3.h * 0.2 });
-    cwf = await readCwf(file, (c) => nodeOf(c, inner.id)?.parentNode === loop.id);
-    record('Loop', 'dragging a node into the box makes it a member again (parentNode set, relative position)', nodeOf(cwf, inner.id)?.parentNode === loop.id && nodeOf(cwf, inner.id).position.x < 520, JSON.stringify(nodeOf(cwf, inner.id)?.position));
+    cwf = await readCwf(file, (c) => nodeOf(c, inner.id)?.parentId === loop.id);
+    record('Loop', 'dragging a node into the box makes it a member again (parentId set, relative position)', nodeOf(cwf, inner.id)?.parentId === loop.id && nodeOf(cwf, inner.id).position.x < 520, JSON.stringify(nodeOf(cwf, inner.id)?.position));
     await shot(page, '14-member-back-in');
     const stack = await page.evaluate(([x, y]) => document.elementsFromPoint(x, y).map((e) => e.closest('.react-flow__node')?.getAttribute('data-id')).filter(Boolean).filter((v, i, a) => a.indexOf(v) === i), [(await box(inner.id)).cx, (await box(inner.id)).cy]);
     const order = await page.evaluate(() => [...document.querySelectorAll('.react-flow__node')].map((n) => n.getAttribute('data-id') + ':' + n.style.zIndex));
@@ -273,9 +273,9 @@ async function scenarioPaletteAndMembership() {
     const C = cwf.nodes.find((n) => !['Loop', undefined].includes(n.type) && n.id !== inner.id && n.id !== outer.id);
     await dropAndSave(page, 'Conditional Splitter', Lz.x + Lz.w * 0.2, Lz.y + Lz.h * 0.8); // D member (inside)
     cwf = await readCwf(file, (c) => c.nodes.length === 5);
-    const D = cwf.nodes.find((n) => n.parentNode === loop.id && n.id !== inner.id);
+    const D = cwf.nodes.find((n) => n.parentId === loop.id && n.id !== inner.id);
     await shot(page, '18-layout-for-edges');
-    console.log('nodes', JSON.stringify(cwf.nodes.map((n) => ({ id: n.id, t: n.type, p: n.parentNode }))));
+    console.log('nodes', JSON.stringify(cwf.nodes.map((n) => ({ id: n.id, t: n.type, p: n.parentId }))));
 
     // edges: outer -> member, member -> outer
     const okA = await connect(page, outer.id, 'high', inner.id, 'data');
@@ -345,14 +345,14 @@ async function scenarioPaletteAndMembership() {
     const overTargetBox = await box(outer.id);
     const overDropPoint = { x: overTargetBox.cx, y: overTargetBox.cy };
     await dragAndSave(page, { x: overMemberBox.cx, y: overMemberBox.cy }, overDropPoint);
-    const overCwf = await readCwf(file, (c) => !nodeOf(c, inner.id)?.parentNode);
+    const overCwf = await readCwf(file, (c) => !nodeOf(c, inner.id)?.parentId);
     const overFinalBox = await box(inner.id);
     const targetOutsideLoop = overTargetBox.cx < overLoopBox.x || overTargetBox.cx > overLoopBox.x + overLoopBox.w
       || overTargetBox.cy < overLoopBox.y || overTargetBox.cy > overLoopBox.y + overLoopBox.h;
     record(
       'Loop canvas',
       'dragging a member over an existing outside node preserves the mouse drop position',
-      targetOutsideLoop && !nodeOf(overCwf, inner.id)?.parentNode
+      targetOutsideLoop && !nodeOf(overCwf, inner.id)?.parentId
         && near(overFinalBox.cx, overDropPoint.x, 5) && near(overFinalBox.cy, overDropPoint.y, 5),
       `target ${Math.round(overDropPoint.x)},${Math.round(overDropPoint.y)}; final ${Math.round(overFinalBox.cx)},${Math.round(overFinalBox.cy)}; saved ${JSON.stringify(nodeOf(overCwf, inner.id)?.position)}`,
     );
@@ -418,8 +418,8 @@ async function scenarioDelete() {
     await saveWorkflow(page);
     await shot(page, '41-delete-keep');
     const k = await readCwf(path.join(ws, 'delkeep.cwf'), (d) => !d.nodes.some((n) => n.type === 'Loop'));
-    const members = base.nodes.filter((n) => n.parentNode);
-    record('Loop', 'Keep members: loop removed, members stay with no parent at the same absolute position', k && !k.nodes.some((n) => n.type === 'Loop') && k.nodes.length === base.nodes.length - 1 && !k.nodes.some((n) => n.parentNode), k && JSON.stringify(k.nodes.map((n) => [n.id, n.position])));
+    const members = base.nodes.filter((n) => n.parentId);
+    record('Loop', 'Keep members: loop removed, members stay with no parent at the same absolute position', k && !k.nodes.some((n) => n.type === 'Loop') && k.nodes.length === base.nodes.length - 1 && !k.nodes.some((n) => n.parentId), k && JSON.stringify(k.nodes.map((n) => [n.id, n.position])));
     await browser.close();
     ({ browser, page } = await launch());
     await openWorkflow(page, ws, 'delmembers.cwf');

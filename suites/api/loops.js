@@ -429,12 +429,12 @@ function mcpChecks({ t }) {
   const nodes = ((built.workflow || {}).nodes) || [];
   const ids = nodes.map((n) => n.id);
   const loop = nodes.find((n) => n.id === 'L') || {};
-  const members = nodes.filter((n) => n.parentNode === 'L');
+  const members = nodes.filter((n) => n.parentId === 'L');
   check(built, {
     'MCP build of a loop spec is valid and returns a workflow': (r) => r.valid === true && !!r.workflow,
     'the built loop has type Loop and the Loop node model': () => loop.type === 'Loop' && (loop.data || {}).nodeModel === LOOP_NODE_MODEL,
     'the built loop comes before its members': () => ids.indexOf('L') >= 0 && ids.indexOf('L') < ids.indexOf('score') && ids.indexOf('L') < ids.indexOf('split'),
-    'every built member has parentNode L and a position inside the box': () =>
+    'every built member has parentId L and a position inside the box': () =>
       members.length === 2 && members.every((m) => m.position.x >= 0 && m.position.y >= 0 &&
         m.position.x + m.width <= loop.width && m.position.y + m.height <= loop.height),
     'the built edges never name the loop': () => (built.workflow.edges || []).length === 2 && built.workflow.edges.every((e) => e.source !== 'L' && e.target !== 'L'),
@@ -466,8 +466,8 @@ function scheduleChecks(ctx) {
     const stored = ((sch.continuumWorkflowModel || {}).nodes) || [];
     check(res, {
       'a schedule of a valid loop workflow is 201': (r) => r.status === 201 && !!sch.scheduleId,
-      'the stored schedule keeps the loop type and the members parentNode': () =>
-        stored.some((n) => n.id === 'L' && n.type === 'Loop') && stored.filter((n) => n.parentNode === 'L').length === 2,
+      'the stored schedule keeps the loop type and the members parentId': () =>
+        stored.some((n) => n.id === 'L' && n.type === 'Loop') && stored.filter((n) => n.parentId === 'L').length === 2,
     });
     if (sch.scheduleId) {
       check(t.get(A, `${SCHED}/${sch.scheduleId}`), { 'the owner can read the loop schedule': (r) => r.status === 200 });
@@ -545,8 +545,8 @@ function runChecks(ctx) {
     'run progress was sampled while the loop ran, never decreased and ended at 100': (r) =>
       watchedRun.progress.some((p) => p < 100) && isNonDecreasing(watchedRun.progress) && !!r && r.progressPercentage === 100,
     'while the loop iterates it shows "Iteration k of 3"': () => watchedRun.messages.some((m) => /^L:Iteration [123] of 3$/.test(m)),
-    'the run snapshot keeps the loop type and the members parentNode': (r) =>
-      (snapshotNode(r, 'L') || {}).type === 'Loop' && (snapshotNode(r, 'score') || {}).parentNode === 'L' && (snapshotNode(r, 'split') || {}).parentNode === 'L',
+    'the run snapshot keeps the loop type and the members parentId': (r) =>
+      (snapshotNode(r, 'L') || {}).type === 'Loop' && (snapshotNode(r, 'score') || {}).parentId === 'L' && (snapshotNode(r, 'split') || {}).parentId === 'L',
   });
 
   failedLoop(rec, 'limit 2 with fail', "Loop 'L' reached its limit of 2 iterations and the condition still holds.", 'the limit with fail');

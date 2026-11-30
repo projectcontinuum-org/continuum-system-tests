@@ -34,14 +34,14 @@ test('nodeTemplates indexes the fixture node data by simple class name', () => {
   assert.equal(t.CreateTableNodeModel.nodeModel, 'org.x.CreateTableNodeModel');
 });
 
-test('workflowNode merges properties over a copy of the template and sets parentNode only for members', () => {
+test('workflowNode merges properties over a copy of the template and sets parentId only for members', () => {
   const template = { nodeModel: 'org.x.A', properties: { a: 1, b: 2 } };
   const top = workflowNode({ id: 'n', template, properties: { b: 3 } });
   const member = workflowNode({ id: 'm', template, parent: 'L', x: 40 });
   assert.deepEqual(top.data.properties, { a: 1, b: 3 });
   assert.deepEqual(template.properties, { a: 1, b: 2 }, 'template untouched');
-  assert.equal(top.parentNode, undefined);
-  assert.equal(member.parentNode, 'L');
+  assert.equal(top.parentId, undefined);
+  assert.equal(member.parentId, 'L');
   assert.deepEqual(member.position, { x: 40, y: 60 });
   assert.equal(top.type, 'BaseNode');
 });
@@ -52,8 +52,8 @@ test('loopNode is type Loop with the Loop model and the defaults merged under th
   assert.equal(l.data.nodeModel, LOOP_NODE_MODEL);
   assert.deepEqual(l.data.properties, { ...LOOP_DEFAULTS, maxIterations: 3 });
   assert.equal(l.data.collapsed, false);
-  assert.equal(l.parentNode, undefined);
-  assert.equal(loopNode({ id: 'I', parent: 'L' }).parentNode, 'L');
+  assert.equal(l.parentId, undefined);
+  assert.equal(loopNode({ id: 'I', parent: 'L' }).parentId, 'L');
 });
 
 test('loopNode uses a copy of the registered node data when given', () => {
@@ -84,7 +84,7 @@ test('chainLoopWorkflow lists the loop before its members and wires seed -> scor
   const ids = wf.nodes.map((n) => n.id);
   assert.deepEqual(ids, ['seed', 'L', 'score', 'split', 'after']);
   assert.ok(ids.indexOf('L') < ids.indexOf('score'));
-  assert.deepEqual(wf.nodes.filter((n) => n.parentNode === 'L').map((n) => n.id), ['score', 'split']);
+  assert.deepEqual(wf.nodes.filter((n) => n.parentId === 'L').map((n) => n.id), ['score', 'split']);
   assert.equal(wf.nodes[1].data.properties.check, 'before');
   assert.deepEqual(wf.edges.map((e) => `${e.source}->${e.target}`), ['seed->score', 'score->split', 'split->after']);
   assert.ok(wf.edges.every((e) => e.source !== 'L' && e.target !== 'L'), 'no edge names the loop');

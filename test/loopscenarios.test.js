@@ -56,11 +56,11 @@ test('the three-iteration loop: two once gates inside L, an observer loop after 
   const wf = threeIterationLoop(base);
   const n = byId(wf);
   assert.equal(n.L.type, 'Loop');
-  assert.deepEqual(['score', 'I1', 'I2'].map((id) => n[id].parentNode), ['L', 'L', 'L']);
-  assert.equal(n.m1.parentNode, 'I1');
-  assert.equal(n.m2.parentNode, 'I2');
-  assert.equal(n.obs.parentNode, 'V');
-  assert.equal(n.after.parentNode, undefined);
+  assert.deepEqual(['score', 'I1', 'I2'].map((id) => n[id].parentId), ['L', 'L', 'L']);
+  assert.equal(n.m1.parentId, 'I1');
+  assert.equal(n.m2.parentId, 'I2');
+  assert.equal(n.obs.parentId, 'V');
+  assert.equal(n.after.parentId, undefined);
   assert.equal(n.I1.data.properties.check, 'before');
   assert.ok(n.I2.data.properties.condition.indexOf('"anomalyDetectorZScoreNode_m1.startTimestamp" in vars') === 0);
   assert.deepEqual(conditionVariableNames(n.L.data.properties.condition).sort(), [
@@ -77,7 +77,7 @@ test('the iteration-2 scenarios put the changing part in a gate behind m1', () =
   const before = byId(beforeTwoIterationsLoop(base));
   assert.equal(before.L.data.properties.check, 'before');
   const fails = byId(memberFailsInIteration2Loop(base));
-  assert.equal(fails.bad.parentNode, 'I2');
+  assert.equal(fails.bad.parentId, 'I2');
   assert.equal(fails.bad.data.properties.jsonArrayString, 'not a json array');
   assert.equal(fails.I2.data.properties.condition, '"anomalyDetectorZScoreNode_m1.startTimestamp" in vars');
   const nonBoolean = byId(nonBooleanInIteration2Loop(base, 'treat-as-false'));
@@ -87,8 +87,8 @@ test('the iteration-2 scenarios put the changing part in a gate behind m1', () =
 
 test('the override and clash scenarios use two nodes whose ids sanitize to the same prefix', () => {
   const override = byId(carriedOverridesOutsideLoop(base));
-  assert.equal(override['src-x'].parentNode, undefined);
-  assert.equal(override.src_x.parentNode, 'L');
+  assert.equal(override['src-x'].parentId, undefined);
+  assert.equal(override.src_x.parentId, 'L');
   assert.equal(defaultVariablePrefix(override['src-x'].data.nodeModel, 'src-x'), defaultVariablePrefix(override.src_x.data.nodeModel, 'src_x'));
   assert.ok(override.J.data.properties.condition.indexOf('vars["createTableNode_src_x.startTimestamp"]') === 0);
   const clash = laterMemberWinsLoop(base);
@@ -98,7 +98,7 @@ test('the override and clash scenarios use two nodes whose ids sanitize to the s
 test('the nothing-to-run scenarios run at maxIterations 10,000 and the failing ones are built as described', () => {
   const empty = byId(emptyLoops(base));
   assert.deepEqual(['E', 'EO', 'EI'].map((id) => empty[id].data.properties.maxIterations), [10000, 10000, 10000]);
-  assert.equal(empty.EI.parentNode, 'EO');
+  assert.equal(empty.EI.parentId, 'EO');
   const unconnected = unconnectedMemberLoop(base);
   assert.equal(byId(unconnected).L.data.properties.maxIterations, 10000);
   assert.ok(unconnected.edges.every((e) => e.target !== 'score'));
@@ -137,8 +137,8 @@ test('the shared-thread scenario: a thread-holding one-call loop and a cheap loo
   assert.equal(holder.L.data.properties.onLimit, 'fail');
   const cheap = cheapLimitLoop(base);
   const n = byId(cheap);
-  assert.equal(n.score.parentNode, 'L');
-  assert.equal(n.after.parentNode, undefined);
+  assert.equal(n.score.parentId, 'L');
+  assert.equal(n.after.parentId, undefined);
   assert.deepEqual(n.L.data.properties, { ...n.L.data.properties, maxIterations: 3, onLimit: 'stop-with-warning' });
   assert.equal(n.L.data.properties.condition, 'vars["anomalyDetectorZScoreNode_score.executionStatus"] == "SUCCESS"');
   assert.deepEqual(cheap.edges.map((e) => `${e.source}>${e.target}`), ['seed>score', 'score>after']);
@@ -154,7 +154,7 @@ test('the self-starving run: one more check: before one-call loop than there are
     assert.equal(loop.id, `L${i + 1}`);
     assert.equal(loop.data.properties.condition, ONE_LONG_CALL_CONDITION);
     assert.equal(loop.data.properties.check, 'before');
-    assert.equal(n[`score${i + 1}`].parentNode, loop.id);
+    assert.equal(n[`score${i + 1}`].parentId, loop.id);
   }
   assert.deepEqual(wf.edges.map((e) => `${e.source}>${e.target}`), ['seed>score1', 'seed>score2', 'seed>score3', 'seed>score4', 'seed>score5']);
   assert.equal(selfStarvingLoops(base, 2).nodes.length, 5);

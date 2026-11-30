@@ -30,7 +30,7 @@ function build(condition, extra = {}) {
   loop.data.collapsed = false; Object.assign(loop.data.properties, { condition }, extra);
   const seed = clone(tableTpl); seed.id = 'seed'; seed.position = { x: 60, y: 200 };
   seed.data.properties = { jsonArrayString: '[{"id":1,"value":10},{"id":2,"value":20},{"id":3,"value":30}]' };
-  const m = clone(splitTpl); m.id = 'm1'; m.parentNode = 'L'; m.extent = undefined; m.position = { x: 120, y: 100 };
+  const m = clone(splitTpl); m.id = 'm1'; m.parentId = 'L'; m.extent = undefined; m.position = { x: 120, y: 100 };
   m.data.properties = { column: 'value', threshold: 15 };
   return { id: 'wf-' + runId, name: 'x.cwf', active: false, nodes: [loop, seed, m], edges: [{ type: 'BaseEdge', source: 'seed', sourceHandle: 'data', target: 'm1', targetHandle: 'data', id: 'reactflow__edge-seeddata-m1data' }] };
 }
@@ -384,10 +384,10 @@ async function scenarioRunView() {
 const mkLoop = (id, pos, w, h, props, parent, collapsed = false) => {
   const l = clone(loopTpl); l.id = id; l.position = pos; l.width = w; l.height = h; l.style = { width: w, height: h };
   l.data.collapsed = collapsed; l.data.title = props.title ?? 'Loop'; delete props.title; Object.assign(l.data.properties, props);
-  if (parent) l.parentNode = parent; return l;
+  if (parent) l.parentId = parent; return l;
 };
-const mkSplit = (id, pos, parent) => { const m = clone(splitTpl); m.id = id; m.position = pos; if (parent) m.parentNode = parent; m.extent = undefined; m.data.properties = { column: 'value', threshold: 15 }; return m; };
-const mkTable = (id, pos, parent) => { const m = clone(tableTpl); m.id = id; m.position = pos; if (parent) m.parentNode = parent; m.extent = undefined; m.data.properties = { jsonArrayString: '[{"id":1,"value":10},{"id":2,"value":20}]' }; return m; };
+const mkSplit = (id, pos, parent) => { const m = clone(splitTpl); m.id = id; m.position = pos; if (parent) m.parentId = parent; m.extent = undefined; m.data.properties = { column: 'value', threshold: 15 }; return m; };
+const mkTable = (id, pos, parent) => { const m = clone(tableTpl); m.id = id; m.position = pos; if (parent) m.parentId = parent; m.extent = undefined; m.data.properties = { jsonArrayString: '[{"id":1,"value":10},{"id":2,"value":20}]' }; return m; };
 const edge = (a, ah, b, bh) => ({ type: 'BaseEdge', source: a, sourceHandle: ah, target: b, targetHandle: bh, id: `reactflow__edge-${a}${ah}-${b}${bh}` });
 /** seed -> [L: m1 -> m2 -> m3] -> after */
 const buildRich = (collapsed) => ({
@@ -591,7 +591,7 @@ async function scenarioDragOut() {
       const m = c.nodes.find((n) => n.id === 'm1'); const l = c.nodes.find((n) => n.id === 'L');
       await shot(page, `110-dragout-${dir}`);
       record('Loop', `after dropping, the un-parented member sits where it was dropped (within 30px) — direction ${dir}`, !!after && Math.hypot(after.cx - to.x, after.cy - to.y) < 30, JSON.stringify({ drop: [Math.round(to.x), Math.round(to.y)], landed: after && [Math.round(after.cx), Math.round(after.cy)] }));
-      record('Loop', `dragging a member out of the box to the ${dir} clears parentNode and does not resize the box`, !m.parentNode && l.width === 520 && l.height === 320, `parentNode=${m.parentNode} position=${JSON.stringify(m.position)} loop=${JSON.stringify(l.position)} box=${l.width}x${l.height}`);
+      record('Loop', `dragging a member out of the box to the ${dir} clears parentId and does not resize the box`, !m.parentId && l.width === 520 && l.height === 320, `parentId=${m.parentId} position=${JSON.stringify(m.position)} loop=${JSON.stringify(l.position)} box=${l.width}x${l.height}`);
     } finally { await browser.close(); }
   }
   return errs;
