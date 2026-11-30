@@ -193,7 +193,7 @@
             "height": 100,
             "selected": false,
             "dragging": false,
-            "parentNode": "track"
+            "parentId": "track"
         },
         {
             "id": "fetch",
@@ -378,7 +378,7 @@
             "height": 100,
             "selected": false,
             "dragging": false,
-            "parentNode": "track"
+            "parentId": "track"
         },
         {
             "id": "measure",
@@ -446,7 +446,7 @@
             "height": 100,
             "selected": false,
             "dragging": true,
-            "parentNode": "track"
+            "parentId": "track"
         },
         {
             "id": "unpack",

@@ -352,7 +352,7 @@
             "height": 123,
             "selected": false,
             "dragging": true,
-            "parentNode": "7"
+            "parentId": "7"
         }
     ],
     "edges": [
