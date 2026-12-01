@@ -1,4 +1,4 @@
-.PHONY: up test-workflows ui pull down logs ps smoke tenancy api cluster-manager up-cluster-manager down-cluster-manager load noisy test check
+.PHONY: up test-workflows ui pull down logs ps smoke tenancy api registry-ttl cluster-manager up-cluster-manager down-cluster-manager load noisy test check
 
 # Use the `docker compose` plugin when present, otherwise the standalone `docker-compose` binary (for example a
 # Homebrew install where the plugin directory is not registered in ~/.docker/config.json).
@@ -43,6 +43,13 @@ tenancy:
 API_SUITES = workflow runs schedules node-explorer data credentials loops
 api:
 	@set -e; for s in $(API_SUITES); do echo "=== api/$$s"; ./run.sh suites/api/$$s.js --quiet; done
+
+# Node-registry expiry (suites/api/node-registry-ttl.js). NOT part of `api`: it recreates the message-bridge, the
+# orchestration service and the feature-base worker on a 5 s heartbeat, stops the feature-base worker for a while (the
+# palette is empty meanwhile) and publishes one synthetic node registration. The stack must be up (`make up`) on images
+# built from a platform that has the expiry; the script restores the services when it ends. Needs docker, k6 and node.
+registry-ttl:
+	./scripts/registry-ttl.sh
 
 # The cluster-manager is optional and not part of `make up`. This starts it next to the running stack. Without a
 # Kubernetes cluster it still answers validation, 404 and authorize requests (the suite's first tier).

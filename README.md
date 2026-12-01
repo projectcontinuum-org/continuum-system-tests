@@ -14,6 +14,7 @@ System, multi-tenant and load tests for [Project Continuum](https://github.com/p
 | `suites/api/runs.js` | run list and paging, RSQL filter, get by id, count, distinct workflows | any check fails |
 | `suites/api/schedules.js` | create, get, list, filter, pause, unpause, trigger, delete, validation, ownership | any check fails |
 | `suites/api/node-explorer.js` | palette tree, search, documentation, task-queue lookup | any check fails |
+| `suites/api/node-registry-ttl.js` | node registry expiry, in five phases run by `make registry-ttl` (see [below](#node-registry-expiry-optional)): the feature-base nodes and the Loop stay listed for more than three TTLs; after the worker is stopped its nodes and their categories leave the palette and search while task-queue lookup, documentation and a workflow start still work; they come back when it is started; a registration without a TTL is stored but not listed | any check fails. Not part of `make api`: it stops a worker. |
 | `suites/api/data.js` | node output paging, the CONTNM-161 paging and id validation, ownership | any check fails |
 | `suites/api/credentials.js` | credential types and credentials CRUD, validation, per-tenant namespaces | any check fails |
 | `suites/api/loops.js` | the built-in Loop: registry entry (task queue `$builtin`, `Flow Control`, schema, docs), loop settings, structure and CEL condition on validate / start / schedule, the MCP workflow tools with `parent`, and live loop runs (stop after 1, 2 or 3 iterations, limits, `check: before`, missing variable, non-boolean results, member failure in iteration 1 or 2, nested loops, carried variables and the node after the loop, empty and nothing-to-run loops, the condition time budget (a macro repeating a call, and one function call of about a second), another tenant's slow conditions delaying but never failing a cheap loop, progress, failed runs recorded `FAILED`) | any check fails. Needs a platform with loops (0.0.23 built from the loops branch) |
@@ -50,6 +51,42 @@ removes the volumes. If it was run with `CLUSTER_MANAGER_K8S=true`, the suite al
 | `CLUSTER_MANAGER_OVERLAYS` | `false` | the cluster-manager runs with `OVERLAY_ENABLED=true`, so an unknown variant name is rejected |
 | `CLUSTER_READY_TIMEOUT_SEC` | `300` | how long to wait for a pod to become ready |
 
+### Node registry expiry (optional)
+
+Every node a worker (or the orchestration service, for the Loop) announces carries a time to live. The message bridge stores when the announcement expires and the api-server lists a node in the palette and in search only while that time is in the future. A worker repeats its announcement every interval (default 60 s, TTL 180 s), so a stopped worker's nodes disappear by themselves and return when it is back. Looking a node up by id (task-queue lookup, documentation, starting a workflow) does not depend on it.
+
+`make registry-ttl` checks this against the running stack. It is **not** part of `make api`: it recreates three services, stops the feature-base worker for a few minutes and publishes one synthetic node registration, so the palette is empty meanwhile. It refuses a target that is not localhost.
+
+```bash
+make up                 # first: a running stack on images that have the expiry (see below)
+make registry-ttl       # about 8 minutes
+```
+
+What `scripts/registry-ttl.sh` does, in order (the k6 suite `suites/api/node-registry-ttl.js` runs one `PHASE` per call):
+
+1. Recreates `continuum-message-bridge`, `continuum-orchestration-service` and `continuum-feature-base` with `docker/docker-compose.registry-ttl.yml`: a 5 s heartbeat and a 15 s time to live (the bridge's minimum time to live is lowered from 30 s to 5 s, otherwise it would raise the 15 s).
+2. `renewal`: watches the palette for more than three TTLs; every feature-base node, their categories and the Loop (`Flow Control`) must be listed in every reading, in `children` and in `search`. Writes a baseline (task queues and a digest of every node's documentation) to a temporary file.
+3. Stops `continuum-feature-base`. `hidden`: its nodes leave `children` and `search` within TTL + margin and stay hidden, the categories that held only them go, the Loop stays; task-queue lookup, documentation and a workflow start still work for the hidden nodes and answer as in the baseline (the started run is terminated in a `finally`).
+4. Starts the worker again. `returned`: the nodes and categories are listed again, under the same categories, and every answer equals the baseline: nothing was deleted.
+5. Publishes a registration **without** a TTL (the previous schema, what a worker on an older SDK sends) for a synthetic node (`org.projectcontinuum.systest.RegistryTtlProbeNode`) with `kafka-avro-console-producer` inside the `schema-registry` container. `legacy`: it is stored (task queue and documentation resolve) but never listed.
+6. Publishes the same node **with** a TTL (30 s). `legacy-ttl`: it is listed, and hidden again once the TTL has passed.
+
+An exit trap always starts the feature-base worker again and recreates the three services without the overlay (`KEEP_OVERLAY=true` leaves them on the short timing). It never runs `down` or removes a volume. The synthetic node stays in the registry (nothing is deleted by design) but is hidden after its TTL.
+
+**Images.** The compose file pins `projectcontinuum/continuum-feature-base` and `…-cheminformatics` to published versions that were built before the expiry existed; those workers send no time to live, so their nodes are *never listed* on the new platform. Run this suite (and the others, for the nodes to appear in the palette) on locally built images: in `continuum-platform-core` run `./gradlew publishToMavenLocal` and build and retag `projectcontinuum/continuum-api-server`, `…-orchestration-service` and `…-message-bridge` as `:0.0.23`, then build the feature-base image against the local starter and point the compose service at it. `suites/api/node-explorer.js`, `loops.js`, `workflow.js` and the others need those nodes listed as well.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `REGISTRY_INTERVAL_SEC` | `5` | heartbeat of the overlay; keep equal to the overlay |
+| `REGISTRY_TTL_SEC` | `15` | time to live of the overlay; must be greater than the interval |
+| `REGISTRY_MARGIN_SEC` | `10` | allowance on top of the TTL for polling and the bridge |
+| `REGISTRY_WORKER_START_SEC` | `90` | allowance for the feature-base worker to start before its nodes must be back |
+| `REGISTRY_BASELINE_TIMEOUT_SEC` | `150` | how long the renewal phase waits for the recreated services to announce their nodes |
+| `REGISTRY_PROBE_TTL_SEC` | `30` | time to live of the synthetic registration; at least the bridge minimum (5 s in the overlay) |
+| `PHASE`, `REGISTRY_STATE_FILE` | – | set by the script: the phase, and the file the renewal phase writes and the later phases read |
+
+Run one phase by hand with `PHASE=<phase> REGISTRY_STATE_FILE=<file> ./run.sh suites/api/node-registry-ttl.js`; `hidden` and `returned` need the file the `renewal` phase wrote.
+
 ### Known gaps
 
 Behaviour that is wrong today is reported, not failed. The suite asserts the status code it *should* return; while the platform still answers something else, it logs a `KNOWN GAP` warning and counts it in the `known_gaps` metric (tagged `gap:<name>`). When the platform is fixed the warning disappears, and the call can become a normal check. There are no open gaps: the platform 0.0.23 fixes turned every earlier one into a normal check (a malformed RSQL `filter` is 400, `/api/v1/data` for an unstored port or node is 404, a credential or workbench create with a missing field or a non-JSON body is 400, a partial workbench `resources` object is accepted and validated, reading a suspended workbench keeps it `SUSPENDED`, and a run with a failed node or loop is recorded `FAILED`, not `FINISHED`). When a new `knownGap()` call goes in, list it here as a table (`| Where | Today | Want |`); remove the row when that call becomes a `check()`.
@@ -69,6 +106,7 @@ make up         # start the stack (infra, platform services, the feature-base wo
 make smoke      # about a minute
 make tenancy    # tenant isolation
 make api        # all six API suites
+make registry-ttl  # node registry expiry; stops a worker for a while, needs images with the expiry (see "Node registry expiry")
 make ui         # all browser suites (needs a workbench with the build under test; see the Makefile comment)
 make down       # stop the stack and delete its volumes
 ```
@@ -136,10 +174,14 @@ lib/           helpers shared by the suites
   util.js        pure helpers with no k6 imports (unit-tested)
   loopmodel.js   pure helpers for loop workflows, run records and MCP answers (unit-tested)
   loopscenarios.js  pure builders of the multi-iteration loop workflows, steered by default flow variables (unit-tested)
+  registry.js    pure helpers of the node-registry expiry suite: palette snapshot, polling, timing, summary text (unit-tested)
+  registryprobe.js  pure builder of the synthetic registration (both schema versions) the script publishes (unit-tested)
+  registryapi.js k6 reads of that suite (children, search, task queues, documentation, workflow start)
+scripts/       registry-ttl.sh (`make registry-ttl`) and registry-probe.mjs (its message builder)
 suites/        k6 scripts
 suites/ui/     Puppeteer browser suites for the workbench (see "Browser (UI) suites")
 fixtures/      workflow models posted to the api-server; test-workflows/ holds the tracked .cwf files (test.cwf is read by the UI suites by path; `make test-workflows`, also run by `make up`, copies them into the git-ignored docker/example-workflows/ that the workbench container mounts, for opening by hand)
-test/          node unit tests for lib/util.js and the pure UI-suite helpers (suites/ui/only.mjs, browser-errors.mjs)
+test/          node unit tests for lib/util.js, lib/registry.js, lib/registryprobe.js and the pure UI-suite helpers (suites/ui/only.mjs, browser-errors.mjs)
 ```
 
 The workflow fixture is `AnomalyDetector.cwf` from the template repo (`CreateTable`, `AnomalyDetectorZScore`, `ConditionalSplitter`). It needs only the feature-base worker and no network access. `suites/api/loops.js` builds its loop workflows in code from the same three node types.
@@ -215,8 +257,8 @@ Loops narrower than about 700 css px hide the condition chip and the CEL-only ba
 ## Tests for the test code
 
 ```bash
-make test     # unit tests for lib/util.js and the UI helpers (ONLY handling, browser-error allow-list); needs only node
-make check    # syntax check of every k6 script and every browser suite (suites/ui/*.mjs)
+make test     # unit tests for lib/util.js, the registry helpers and the UI helpers (ONLY handling, browser-error allow-list); needs only node
+make check    # syntax check of every k6 script, every browser suite (suites/ui/*.mjs), scripts/*.mjs and scripts/registry-ttl.sh
 ```
 
 These do not need k6 or Docker. They do not run the suites.

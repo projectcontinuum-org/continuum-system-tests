@@ -1,0 +1,26 @@
+# Shortens the node-registry heartbeat so the expiry tests finish in minutes. Use together with the main file (the
+# script scripts/registry-ttl.sh and `make registry-ttl` do this):
+#   docker compose -f docker-compose.yml -f docker-compose.registry-ttl.yml up -d --no-deps --force-recreate \
+#     continuum-message-bridge continuum-orchestration-service continuum-feature-base
+#
+# It is a separate file so docker-compose.yml stays a copy of the template repo's compose file. The defaults are a 60 s
+# heartbeat and a 180 s time to live; here every node is announced every 5 s and expires after 15 s.
+#
+# The images must be built from a platform that sends and honours the time to live (see "Test the node registry expiry"
+# in the README): the published feature-base image pinned in docker-compose.yml predates it, so its nodes would never
+# be listed.
+services:
+  continuum-feature-base:
+    environment:
+      CONTINUUM_CORE_WORKER_REGISTRATION_INTERVAL_SECONDS: "5"
+      CONTINUUM_CORE_WORKER_REGISTRATION_TTL_SECONDS: "15"
+      CONTINUUM_CORE_WORKER_REGISTRATION_JITTER_PERCENT: "10"
+  continuum-orchestration-service:
+    environment:
+      CONTINUUM_CORE_ORCHESTRATION_REGISTRATION_INTERVAL_SECONDS: "5"
+      CONTINUUM_CORE_ORCHESTRATION_REGISTRATION_TTL_SECONDS: "15"
+      CONTINUUM_CORE_ORCHESTRATION_REGISTRATION_JITTER_PERCENT: "10"
+  continuum-message-bridge:
+    environment:
+      # The bridge raises a shorter time to live to this minimum (default 30 s), so a 15 s TTL needs it lowered.
+      CONTINUUM_CORE_BRIDGE_REGISTRATION_MIN_TTL_SECONDS: "5"
