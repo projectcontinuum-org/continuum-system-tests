@@ -250,6 +250,7 @@ What they need:
 |---|---|
 | `WORKBENCH_URL` | Workbench to test (default `http://127.0.0.1:3002`, the compose nginx; `make ui` refuses anything else unless `ALLOW_HOST_WORKBENCH=true`) |
 | `API_SERVER_URL`, `CREDENTIALS_URL` | Platform URLs (defaults `:8080`, `:8083`) |
+| `THEME_WORKER_CONTAINER`, `THEME_HOLD_SCHEDULED` | `canvas-theia-theme.mjs` `runs`: the compose container it pauses (default `continuum-feature-base`) while it records the short-lived SCHEDULED node state, and `false` to not pause it. Needs `docker` |
 | `PASSTHROUGH` | Set to `1` when the workbench's own server forwards `/api-server` etc. (the compose nginx does; the Make targets set it) |
 | `WORKBENCH_WORKSPACE_ROOT` | Where the workbench sees `docker/example-workflows` (default `/home/continuum/workspace`, the compose mount). Set it to that folder's absolute host path for a workbench started on the host |
 | `SHOT_DIR` | Where screenshots go (default `./screenshots`, git-ignored) |
