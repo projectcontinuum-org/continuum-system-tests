@@ -14,7 +14,7 @@
 // AC-15 (node shape, no minimap/background), AC-18 (independent of prefers-color-scheme).
 import fs from 'node:fs';
 import path from 'node:path';
-import { launch, record, shot, sleep, makeWorkspace, removeWorkspace, workbenchPath, openWorkflow, openSideTab, setTheme, runScenarios, finishSuite, API, WORKBENCH_URL } from './lib.mjs';
+import { launch, record, shot, sleep, makeWorkspace, removeWorkspace, workbenchPath, openWorkflow, openSideTab, setTheme, runScenarios, finishSuite, API, WORKBENCH_URL, SHOT_DIR } from './lib.mjs';
 
 const runId = Date.now().toString(36);
 const ws = makeWorkspace(runId, 'theme');
@@ -308,7 +308,7 @@ async function scenarioThemeFollow() {
     // Dark -> Light -> Dark round trip: the final Continuum Dark equals the first
     const last = samples['contDark#6'];
     record('AC-7', 'Continuum Dark -> Light -> Dark: every sampled colour returns to its first value', KEYS(last) === KEYS(s0), `first=${KEYS(s0)}\nlast=${KEYS(last)}`);
-    fs.writeFileSync(path.join(process.env.SHOT_DIR || '.', 'samples-themefollow.json'), J(samples, null, 1));
+    fs.writeFileSync(path.join(SHOT_DIR, 'samples-themefollow.json'), J(samples, null, 1));
     // AC-11 hc themes
     for (const key of ['hc#4', 'hcLight#5']) {
       const s = samples[key]; const nm = key.split('#')[0]; const n = s.numbers;
@@ -326,7 +326,7 @@ async function scenarioThemeFollow() {
     const warn = muiWarn(log); const unc = uncaught(log).filter((m) => !/view container is disposed/.test(m.text));
     record('AC-14', `no MUI palette warning in the console over load + ${SEQ.length} theme switches`, warn.length === 0, J(warn.slice(0, 5)));
     record('AC-14', 'no uncaught error (other than the pre-existing Theia "view container is disposed")', unc.length === 0, J(unc.slice(0, 5)));
-    fs.writeFileSync(path.join(process.env.SHOT_DIR || '.', 'console-themefollow.json'), J(log.filter((m) => m.type !== 'debug' && m.type !== 'info'), null, 1));
+    fs.writeFileSync(path.join(SHOT_DIR, 'console-themefollow.json'), J(log.filter((m) => m.type !== 'debug' && m.type !== 'info'), null, 1));
   } finally { await browser.close(); }
 }
 

@@ -90,7 +90,7 @@ async function clickRow(page, caption, { double = false } = {}) {
   await page.mouse.click(bx.x + 60, bx.y + bx.height / 2, double ? { count: 2 } : {});
   await sleep(1500);
 }
-const RUN_ROW = /^\d{1,2} \w{3} \d{4}, \d{2}:\d{2}:\d{2}$/; // run rows are labelled with their date, e.g. "1 Dec 2026, 22:08:00"
+const RUN_ROW = /\d{1,2}:\d{2}:\d{2}/; // run rows are labelled with a locale date and time, e.g. "1 Dec 2026, 22:08:00" or "Dec 1, 2026, 10:08:00 PM"
 
 /** Open the Workflow Runs side panel once the shell is up (Theia needs a while after networkidle). */
 async function showRunsPanel(page) {
