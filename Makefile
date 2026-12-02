@@ -6,7 +6,7 @@ COMPOSE_BIN := $(shell docker compose version >/dev/null 2>&1 && echo "docker co
 COMPOSE = $(COMPOSE_BIN) -f docker/docker-compose.yml --env-file docker/.env
 
 # Infra + platform services + feature-base worker. Workbench, nginx and cheminformatics are not needed for the tests.
-SERVICES = postgresql temporal temporal-search-attributes-init mosquitto kafka1 kafka2 kafka3 schema-registry minio \
+SERVICES = postgresql temporal temporal-search-attributes-init mosquitto kafka schema-registry minio \
 	continuum-api-server continuum-orchestration-service continuum-message-bridge continuum-credentials-server \
 	continuum-feature-base
 

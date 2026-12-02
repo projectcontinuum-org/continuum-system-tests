@@ -121,7 +121,7 @@ publish_probe() {
   # The Avro console producer runs inside the schema-registry container, where Kafka and the registry are reachable;
   # the message goes in on stdin (one JSON line).
   printf '%s\n' "$message" | "${BASE[@]}" exec -T schema-registry kafka-avro-console-producer \
-    --broker-list kafka1:19092 --topic "$topic" \
+    --broker-list kafka:19092 --topic "$topic" \
     --property schema.registry.url=http://schema-registry:8080 \
     --property "value.schema=$schema"
 }
