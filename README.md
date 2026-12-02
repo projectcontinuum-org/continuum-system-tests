@@ -24,6 +24,21 @@ The isolation suite covers `/cancel`, `/terminate`, `/workflow-runs` (list, by i
 
 The browser suites under `suites/ui/` are listed in [Browser (UI) suites](#browser-ui-suites).
 
+### Run everything (`make full`)
+
+`make full` runs every suite of this repo one after another and prints a verdict table at the end:
+
+```bash
+make up   # and the compose workbench and nginx: docker compose -f docker/docker-compose.yml --env-file docker/.env up -d continuum-workbench nginx
+make full
+```
+
+Order: `unit` (`npm test`), `check`, `smoke`, `tenancy`, `api/*` (workflow, runs, schedules, node-explorer, data, credentials, loops, cluster-manager), `ui/*` (loops, loops-dialog, canvas-theia-theme, node-outputs), `registry-ttl` (stops the feature-base worker for a few minutes and restores it; needs images with the node registry expiry), and, only with `ALLOW_LOAD=true`, `load/throughput`, `load/stress`, `load/spike`, `load/soak` (`LOAD_PROFILES` to choose) and `load/noisy`. Without `ALLOW_LOAD=true` the load suites are listed as `SKIP` with the reason.
+
+- **Verdict per suite:** `PASS` (exit 0), `FAIL` (non-zero exit) or `SKIP` (the suite skipped itself, for example the cluster-manager suite when the service is not reachable, or it was not selected). A failing suite never stops the run; the exit code is 1 when any suite failed. The full output of every suite is in `reports/full-<timestamp>/<suite>.log` (git-ignored, `FULL_LOG_DIR` to change it).
+- **It starts nothing.** It checks that the api-server (and the workbench, for the ui suites) answer and stops with a message otherwise. Like `make ui`, it refuses a `WORKBENCH_URL` other than the compose nginx unless `ALLOW_HOST_WORKBENCH=true`.
+- **Select suites:** `ONLY=api/loops,ui/loops make full` runs just those, `SKIP_SUITES=registry-ttl,ui/canvas-theia-theme make full` leaves some out. A complete run takes well over an hour (the ui suites alone about 35 minutes plus node-outputs, `registry-ttl` about 8 minutes).
+
 ### Cluster-manager suite (optional)
 
 The cluster-manager (per-user workbench pods) is not part of `make up`. It has two tiers:
@@ -109,6 +124,7 @@ make smoke      # about a minute
 make tenancy    # tenant isolation
 make api        # all six API suites
 make registry-ttl  # node registry expiry; stops a worker for a while, needs images with the expiry (see "Node registry expiry")
+make full       # EVERY test one after another (unit, smoke, tenancy, all api and ui suites, node-outputs, registry-ttl; load with ALLOW_LOAD=true) and a verdict per suite; see "Run everything"
 make ui         # all browser suites against the compose workbench + nginx on :3002 (start them yourself first; nothing is started for you)
 make ui-node-outputs   # the Node Outputs dialog suite, same target (needs docker and the aws CLI)
 make down       # stop the stack and delete its volumes

@@ -1,4 +1,4 @@
-.PHONY: up test-workflows ui ui-node-outputs pull down logs ps smoke tenancy api registry-ttl cluster-manager up-cluster-manager down-cluster-manager load noisy test check
+.PHONY: up full test-workflows ui ui-node-outputs pull down logs ps smoke tenancy api registry-ttl cluster-manager up-cluster-manager down-cluster-manager load noisy test check
 
 # Use the `docker compose` plugin when present, otherwise the standalone `docker-compose` binary (for example a
 # Homebrew install where the plugin directory is not registered in ~/.docker/config.json).
@@ -102,6 +102,13 @@ ui:
 # scenario rewrites one of its own runs with `docker exec psql` and `aws s3 mv` on the compose MinIO, so it needs docker and the aws CLI.
 ui-node-outputs:
 	@$(UI_GUARD); env $(UI_ENV) node suites/ui/node-outputs.mjs
+
+# EVERY test, one after another, with a verdict per suite and a final table (unit, check, smoke, tenancy, all api suites, all ui suites,
+# node-outputs, registry-ttl, and with ALLOW_LOAD=true the load profiles). A failing suite does not stop the run; the target fails if any
+# suite failed. Logs per suite: reports/full-<timestamp>/ (git-ignored). It starts nothing: bring the stack and the compose workbench and
+# nginx up first. ONLY=api/loops,ui/loops or SKIP_SUITES=registry-ttl select suites (see the header of scripts/full.sh). Takes well over an hour.
+full:
+	./scripts/full.sh
 
 # Pure-JS unit tests for lib/ and suites/ui/ helpers, and a syntax check of every k6 script and browser suite. Needs only node, not k6 or Docker.
 test:

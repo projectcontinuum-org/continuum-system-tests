@@ -6,6 +6,6 @@
   "description": "Grafana k6 system, multi-tenant and load tests for Project Continuum",
   "scripts": {
     "test": "node --test test/*.test.js",
-    "check": "for f in lib/*.js suites/*.js suites/*/*.js suites/ui/*.mjs scripts/*.mjs; do node --check \"$f\" || exit 1; done; bash -n scripts/registry-ttl.sh"
+    "check": "for f in lib/*.js suites/*.js suites/*/*.js suites/ui/*.mjs scripts/*.mjs; do node --check \"$f\" || exit 1; done; bash -n scripts/registry-ttl.sh; bash -n scripts/full.sh"
   }
 }
