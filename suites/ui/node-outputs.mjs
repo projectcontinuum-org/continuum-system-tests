@@ -2,7 +2,7 @@
 //
 // Run (workbench built WITH the CONTNM-182 changes serving; platform 0.0.23 from CONTNM-182 images via `make up`;
 // streaming proxy in front of the workbench, see proxy.mjs):
-//   WORKBENCH_URL=http://127.0.0.1:3013 PASSTHROUGH=1 SHOT_DIR=/abs/path/to/screenshots \
+//   WORKBENCH_URL=http://127.0.0.1:3002 PASSTHROUGH=1 SHOT_DIR=/abs/path/to/screenshots \
 //     PUPPETEER_PATH=/abs/path/to/node_modules/puppeteer node suites/ui/node-outputs.mjs
 // Env: see lib.mjs. ONLY=<comma list of editor,tree,oldrun,scheduled>; an unknown name exits 1. Needs Node 20+.
 //   EDITOR_WORKSPACE=<folder as the workbench sees it> EDITOR_FILE=<.cwf in it with a CreateTable node "2">: the `editor`

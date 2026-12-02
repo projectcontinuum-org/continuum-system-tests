@@ -2,7 +2,8 @@
 //   node suites/ui/proxy.mjs            # listens on 3013 (PROXY_PORT), forwards to the workbench (WORKBENCH_UPSTREAM, default
 //                                       # http://127.0.0.1:3002); /api-server/* -> API_SERVER_URL, /credentials-manager/* -> CREDENTIALS_URL,
 //                                       # /mqtt (WebSocket) -> MQTT_WS_URL (default mosquitto's WebSocket port 31884)
-// Then run a suite with: WORKBENCH_URL=http://127.0.0.1:3013 PASSTHROUGH=1 node suites/ui/loops-dialog.mjs
+// Only for a workbench started on the host (set ALLOW_HOST_WORKBENCH=true for `make ui`); the compose nginx on :3002 already streams, so
+// do not put this proxy in front of it. Then run a suite with: WORKBENCH_URL=http://127.0.0.1:3013 PASSTHROUGH=1 node suites/ui/loops-dialog.mjs
 //
 // It forwards methods, paths and headers untouched (only Host is set, Origin and Referer are dropped), so it never changes what the
 // browser asked for. An error status such as the api-server's 406 for a cancel is the platform's answer, not the proxy's.

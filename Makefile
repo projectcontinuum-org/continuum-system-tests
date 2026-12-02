@@ -1,4 +1,4 @@
-.PHONY: up test-workflows ui pull down logs ps smoke tenancy api registry-ttl cluster-manager up-cluster-manager down-cluster-manager load noisy test check
+.PHONY: up test-workflows ui ui-node-outputs pull down logs ps smoke tenancy api registry-ttl cluster-manager up-cluster-manager down-cluster-manager load noisy test check
 
 # Use the `docker compose` plugin when present, otherwise the standalone `docker-compose` binary (for example a
 # Homebrew install where the plugin directory is not registered in ~/.docker/config.json).
@@ -80,20 +80,28 @@ noisy:
 	./run.sh noisy
 
 # Browser suites under suites/ui/ (Puppeteer, plain Node), one after another; every suite runs and the target fails if any
-# failed. A full run takes about 35 minutes. Needs the stack from `make up` (it does not start a workbench or nginx) plus a
-# workbench serving the build under test, so WORKBENCH_URL must be set (the default http://127.0.0.1:3002 is only the compose
-# nginx, which `make up` does not start). The suites write their temporary workflows to docker/example-workflows/.ui-test-tmp,
-# which the compose workbench mounts, so a Docker workbench needs nothing else; a workbench started on the host also needs
-# WORKBENCH_WORKSPACE_ROOT=<absolute path of docker/example-workflows>. For live run-viewer updates and the theme suite's run
-# states, front the workbench with
-# the streaming proxy first (`WORKBENCH_UPSTREAM=<workbench url> PROXY_PORT=3013 node suites/ui/proxy.mjs`) and pass:
-#   WORKBENCH_URL=http://127.0.0.1:3013 PASSTHROUGH=1 make ui
+# failed. A full run takes about 35 minutes. These targets never start or change the docker-compose stack: bring it up first with
+# `make up` plus the compose workbench and nginx (`docker compose -f docker/docker-compose.yml --env-file docker/.env up -d
+# continuum-workbench nginx`, image built from the changes under test). They test the compose nginx at WORKBENCH_URL=http://127.0.0.1:3002
+# (it already forwards /api-server, /credentials-manager and the /mqtt WebSocket, so no extra proxy is needed) and stop at once when it is
+# not reachable. Any other WORKBENCH_URL (a workbench or proxy on the host) is refused unless ALLOW_HOST_WORKBENCH=true; such a workbench
+# also needs WORKBENCH_WORKSPACE_ROOT=<absolute path of docker/example-workflows>. The suites write their temporary workflows to
+# docker/example-workflows/.ui-test-tmp, which the compose workbench mounts.
 # Other env: SHOT_DIR (screenshots), PUPPETEER_PATH. Node must be on PATH. ONLY=<scenario>[,<scenario>] selects scenarios of ONE suite,
 # so it is refused here; use `ONLY=<scenario> node suites/ui/<suite>.mjs`. The suites do not need `make test-workflows`.
 UI_SUITES = loops loops-dialog canvas-theia-theme
+UI_ENV = WORKBENCH_URL=$${WORKBENCH_URL:-http://127.0.0.1:3002} PASSTHROUGH=$${PASSTHROUGH:-1}
+UI_GUARD = case "$${WORKBENCH_URL:-http://127.0.0.1:3002}" in http://127.0.0.1:3002|http://localhost:3002) ;; *) \
+	[ "$$ALLOW_HOST_WORKBENCH" = true ] || { echo "WORKBENCH_URL=$$WORKBENCH_URL is not the compose nginx (http://127.0.0.1:3002); set ALLOW_HOST_WORKBENCH=true to test a host workbench" >&2; exit 2; };; esac; \
+	curl -fsS -o /dev/null "$${WORKBENCH_URL:-http://127.0.0.1:3002}" || { echo "the workbench at $${WORKBENCH_URL:-http://127.0.0.1:3002} is not reachable: start the compose stack (make up, then the continuum-workbench and nginx services) first" >&2; exit 2; }
 ui:
 	@if [ -n "$$ONLY" ]; then echo "make ui: ONLY picks scenarios of one suite; run ONLY=$$ONLY node suites/ui/<suite>.mjs instead" >&2; exit 2; fi
-	@fail=0; for s in $(UI_SUITES); do echo "=== ui/$$s"; node suites/ui/$$s.mjs || fail=1; done; exit $$fail
+	@$(UI_GUARD); fail=0; for s in $(UI_SUITES); do echo "=== ui/$$s"; env $(UI_ENV) node suites/ui/$$s.mjs || fail=1; done; exit $$fail
+
+# The Node Outputs dialog suite (suites/ui/node-outputs.mjs), against the same compose workbench. Not part of `ui`: its `oldrun`
+# scenario rewrites one of its own runs with `docker exec psql` and `aws s3 mv` on the compose MinIO, so it needs docker and the aws CLI.
+ui-node-outputs:
+	@$(UI_GUARD); env $(UI_ENV) node suites/ui/node-outputs.mjs
 
 # Pure-JS unit tests for lib/ and suites/ui/ helpers, and a syntax check of every k6 script and browser suite. Needs only node, not k6 or Docker.
 test:

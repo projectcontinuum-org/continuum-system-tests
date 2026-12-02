@@ -1,7 +1,7 @@
 // Browser scenarios: the workflow canvas (React Flow nodes, edges, handles, controls, loops) follows the active Theia colour theme.
 //
 // Run (workbench WITH the theme changes serving; platform from `make up`; streaming proxy in front of the workbench, see proxy.mjs):
-//   WORKBENCH_URL=http://127.0.0.1:3013 PASSTHROUGH=1 SHOT_DIR=/abs/path/to/screenshots \
+//   WORKBENCH_URL=http://127.0.0.1:3002 PASSTHROUGH=1 SHOT_DIR=/abs/path/to/screenshots \
 //     PUPPETEER_PATH=/abs/path/to/node_modules/puppeteer node suites/ui/canvas-theia-theme.mjs
 // Env: see lib.mjs. ONLY=<comma list of themefollow,scheme,dialogs,cel,runs,deep> runs a subset; an unknown name exits 1. Needs Node 20+.
 // Test data lives in a fresh temp workspace `docker/example-workflows/.ui-test-tmp/systest-<runId>-theme-*` that is removed at the end. Exit code 1 when any check fails.

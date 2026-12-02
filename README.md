@@ -109,7 +109,8 @@ make smoke      # about a minute
 make tenancy    # tenant isolation
 make api        # all six API suites
 make registry-ttl  # node registry expiry; stops a worker for a while, needs images with the expiry (see "Node registry expiry")
-make ui         # all browser suites (needs a workbench with the build under test; see the Makefile comment)
+make ui         # all browser suites against the compose workbench + nginx on :3002 (start them yourself first; nothing is started for you)
+make ui-node-outputs   # the Node Outputs dialog suite, same target (needs docker and the aws CLI)
 make down       # stop the stack and delete its volumes
 ```
 
@@ -222,23 +223,18 @@ ONLY=mouse,payload node suites/ui/loops-dialog.mjs   # some scenarios of one sui
 
 What they need:
 
-- The stack from `make up`. The run-state checks also need the feature-base worker (it is part of `make up`). `make up` does not start a workbench or nginx.
-- A workbench serving the build under test, and `WORKBENCH_URL` pointing at it. The suites write their temporary workflows to `docker/example-workflows/.ui-test-tmp/` (git-ignored), the folder the compose workbench mounts as its workspace (`/home/continuum/workspace`). So the **workbench in Docker works as is** (`WORKBENCH_URL=http://127.0.0.1:3002`); it must be a build that contains the changes under test, so rebuild and recreate the image first. A workbench started on the host (for example `theia start --port 3005`, then the proxy below) sees that folder under its host path, so also set `WORKBENCH_WORKSPACE_ROOT=<absolute path of continuum-system-tests/docker/example-workflows>`. If the workbench cannot see the folder, the first scenario fails with "did not open in the workbench". To test local changes without Docker, build the workbench first (`yarn build:workbench` in `continuum-workbench`).
-- For live run-viewer updates and the theme suite's run states, put the streaming proxy in front of the workbench. It forwards `/api-server`, `/credentials-manager` (the path the workbench calls, as the compose nginx does) and the `/mqtt` WebSocket, and passes headers through unchanged:
-
-  ```bash
-  WORKBENCH_UPSTREAM=http://127.0.0.1:3005 PROXY_PORT=3013 node suites/ui/proxy.mjs
-  WORKBENCH_URL=http://127.0.0.1:3013 PASSTHROUGH=1 make ui
-  ```
+- The stack from `make up`. The run-state checks also need the feature-base worker (it is part of `make up`). `make up` does not start a workbench or nginx, and `make ui` / `make ui-node-outputs` never start anything: bring them up yourself first (`docker compose -f docker/docker-compose.yml --env-file docker/.env up -d continuum-workbench nginx`); the targets stop with a message when :3002 is not reachable.
+- **The browser suites test the compose containers, never a process on the host.** `WORKBENCH_URL` defaults to the compose nginx, `http://127.0.0.1:3002`, which fronts the compose workbench and already forwards `/api-server`, `/credentials-manager` and the `/mqtt` WebSocket, so no extra proxy is needed (the live run-viewer updates and the theme suite's run states work through it). `PASSTHROUGH` defaults to `1` in the Make targets for that reason. The workbench image must be a build that contains the changes under test, so rebuild and retag `projectcontinuum/continuum-workbench` and recreate the `continuum-workbench` container. The suites write their temporary workflows to `docker/example-workflows/.ui-test-tmp/` (git-ignored), the folder the compose workbench mounts as its workspace (`/home/continuum/workspace`).
+- `make ui` refuses any other `WORKBENCH_URL` unless `ALLOW_HOST_WORKBENCH=true`. A workbench started on the host (for example `theia start --port 3005`) sees the workspace folder under its host path, so also set `WORKBENCH_WORKSPACE_ROOT=<absolute path of continuum-system-tests/docker/example-workflows>`; if it cannot see the folder, the first scenario fails with "did not open in the workbench". `suites/ui/proxy.mjs` (a streaming reverse proxy on the host) is only for such a host workbench: a host proxy in front of the compose nginx adds latency and made the short-lived SCHEDULED state check in `canvas-theia-theme` miss, so do not use it with Docker.
 
 - Puppeteer. `PUPPETEER_PATH` defaults to the factory tools folder of the Project-Continuum workspace (`../../../.factory/tools/node_modules/puppeteer` relative to `suites/ui/`); set it elsewhere.
 - Node on `PATH` (`make ui` runs `node`).
 
 | Variable | Meaning |
 |---|---|
-| `WORKBENCH_URL` | Workbench to test (default `http://127.0.0.1:3002`) |
+| `WORKBENCH_URL` | Workbench to test (default `http://127.0.0.1:3002`, the compose nginx; `make ui` refuses anything else unless `ALLOW_HOST_WORKBENCH=true`) |
 | `API_SERVER_URL`, `CREDENTIALS_URL` | Platform URLs (defaults `:8080`, `:8083`) |
-| `PASSTHROUGH` | Set to `1` when the workbench is behind the proxy |
+| `PASSTHROUGH` | Set to `1` when the workbench's own server forwards `/api-server` etc. (the compose nginx does; the Make targets set it) |
 | `WORKBENCH_WORKSPACE_ROOT` | Where the workbench sees `docker/example-workflows` (default `/home/continuum/workspace`, the compose mount). Set it to that folder's absolute host path for a workbench started on the host |
 | `SHOT_DIR` | Where screenshots go (default `./screenshots`, git-ignored) |
 | `PUPPETEER_PATH` | Path to the `puppeteer` package |
