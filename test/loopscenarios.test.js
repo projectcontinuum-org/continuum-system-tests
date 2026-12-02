@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   EVALUATION_THREADS,
+  KOTLIN_SCRIPT_NODE_MODEL,
+  SHARED_VARIABLE,
   ONE_LONG_CALL_CONDITION,
   SLOW_CONDITION,
   THREAD_HOLDING_CONDITION,
@@ -18,6 +20,7 @@ import {
   nonBooleanInIteration2Loop,
   oneLongCallCondition,
   oneLongCallLoop,
+  setSharedScript,
   selfStarvingLoops,
   slowConditionLoop,
   threeIterationLoop,
@@ -30,6 +33,7 @@ const templates = {
   CreateTableNodeModel: { nodeModel: 'org.x.CreateTableNodeModel', properties: { jsonArrayString: '[]' } },
   AnomalyDetectorZScoreNodeModel: { nodeModel: 'org.x.AnomalyDetectorZScoreNodeModel', properties: { valueCol: 'value' } },
   ConditionalSplitterNodeModel: { nodeModel: 'org.x.ConditionalSplitterNodeModel', properties: { column: 'value' } },
+  KotlinScriptNodeModel: { nodeModel: KOTLIN_SCRIPT_NODE_MODEL, properties: { script: 'x' } },
 };
 const base = { runId: 'r', tenant: 't', label: 'l', templates, registeredLoop: undefined };
 const byId = (wf) => Object.fromEntries(wf.nodes.map((n) => [n.id, n]));
@@ -42,6 +46,8 @@ test('defaultVariablePrefix follows the worker rule: camelCase type without Mode
   assert.equal(defaultVariablePrefix('org.x.Outer$InnerNodeModel', 'a'), 'innerNode_a');
   assert.equal(defaultVariablePrefix('org.x.Model', 'a'), 'model_a');
   assert.equal(defaultVariablePrefix('org.x.CreateTableNodeModel', 'src-x'), 'createTableNode_src_x');
+  // A node id that follows ^[A-Za-z0-9_]{1,64}$ is never changed by the prefix rule.
+  assert.equal(defaultVariablePrefix('org.x.CreateTableNodeModel', 'src_x'), 'createTableNode_src_x');
   assert.equal(defaultVariable('org.x.CreateTableNodeModel', 'src_x', 'startTimestamp'), 'createTableNode_src_x.startTimestamp');
 });
 
@@ -85,14 +91,38 @@ test('the iteration-2 scenarios put the changing part in a gate behind m1', () =
   assert.ok(nonBoolean.L.data.properties.condition.endsWith('? true : vars["anomalyDetectorZScoreNode_score.executionStatus"]'));
 });
 
-test('the override and clash scenarios use two nodes whose ids sanitize to the same prefix', () => {
+test('the override and clash scenarios use two Kotlin Script nodes that set the same variable to different values', () => {
   const override = byId(carriedOverridesOutsideLoop(base));
-  assert.equal(override['src-x'].parentId, undefined);
-  assert.equal(override.src_x.parentId, 'L');
-  assert.equal(defaultVariablePrefix(override['src-x'].data.nodeModel, 'src-x'), defaultVariablePrefix(override.src_x.data.nodeModel, 'src_x'));
-  assert.ok(override.J.data.properties.condition.indexOf('vars["createTableNode_src_x.startTimestamp"]') === 0);
-  const clash = laterMemberWinsLoop(base);
-  assert.deepEqual(clash.edges.map((e) => `${e.source}>${e.target}`), ['seed>c-1', 'c-1>mid', 'mid>c_1']);
+  assert.equal(override.out.parentId, undefined);
+  assert.equal(override.inner.parentId, 'L');
+  assert.equal(override.out.data.nodeModel, KOTLIN_SCRIPT_NODE_MODEL);
+  assert.equal(override.out.data.properties.script, setSharedScript('outside'));
+  assert.equal(override.inner.data.properties.script, setSharedScript('member'));
+  assert.equal(override.J.data.properties.condition, `vars["${SHARED_VARIABLE}"] == "member"`);
+  assert.equal(setSharedScript('member'), 'flow.set("sharedName", "member"); "ok"');
+  const clashModel = laterMemberWinsLoop(base);
+  const clash = byId(clashModel);
+  assert.deepEqual(clashModel.edges.map((e) => `${e.source}>${e.target}`), ['seed>first', 'first>mid', 'mid>second']);
+  assert.equal(clash.first.data.properties.script, setSharedScript('first'));
+  assert.equal(clash.second.data.properties.script, setSharedScript('second'));
+  assert.equal(clash.L.data.properties.condition, `vars["${SHARED_VARIABLE}"] == "first"`);
+});
+
+test('every scenario uses node ids that follow the node id rule ^[A-Za-z0-9_]{1,64}$', () => {
+  const rule = /^[A-Za-z0-9_]{1,64}$/;
+  const builders = [threeIterationLoop, beforeTwoIterationsLoop, memberFailsInIteration2Loop, (b) => nonBooleanInIteration2Loop(b, 'fail'),
+    carriedOverridesOutsideLoop, laterMemberWinsLoop, emptyLoops, unconnectedMemberLoop, slowConditionLoop, oneLongCallLoop, cheapLimitLoop,
+    selfStarvingLoops, failingNodeWithoutLoop];
+  for (const build of builders) {
+    const wf = build(base);
+    for (const node of wf.nodes) {
+      assert.match(node.id, rule, `${build.name}: node ${node.id}`);
+    }
+    for (const e of wf.edges) {
+      assert.match(e.source, rule);
+      assert.match(e.target, rule);
+    }
+  }
 });
 
 test('the nothing-to-run scenarios run at maxIterations 10,000 and the failing ones are built as described', () => {

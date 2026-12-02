@@ -4,11 +4,15 @@ import {
   flattenTree,
   isProblemJson,
   isTerminal,
+  latin1Bytes,
   newRunId,
   outputsOf,
   pageContent,
   parseStoredPath,
   randomHex,
+  storedReferencesOf,
+  storedUnder,
+  rekeyNode,
   renameWorkflow,
   safeJson,
 } from '../lib/util.js';
@@ -59,13 +63,41 @@ test('safeJson returns undefined instead of throwing on a non-JSON body', () => 
   assert.equal(safeJson(''), undefined);
 });
 
-test('parseStoredPath reads run id, node and port from a stored output reference', () => {
+test('parseStoredPath reads node and port from a stored output reference and returns no workflow or run id', () => {
   assert.deepEqual(parseStoredPath('{remote}05063841-8adc/2/output.data.parquet'), {
-    runId: '05063841-8adc',
     nodeId: '2',
     outputId: 'data',
   });
   assert.deepEqual(parseStoredPath('{remote}r/6/output.high.parquet').outputId, 'high');
+});
+
+test('parseStoredPath accepts a scheduled run workflow id with colons as the first segment', () => {
+  assert.deepEqual(parseStoredPath('{remote}3f2a-2026-11-22T01:00:00Z/2/output.data.parquet'), { nodeId: '2', outputId: 'data' });
+});
+
+test('storedUnder is true only for a reference under {remote}<workflowId>/', () => {
+  assert.equal(storedUnder('{remote}wf-1/2/output.data.parquet', 'wf-1'), true);
+  assert.equal(storedUnder('{remote}wf-10/2/output.data.parquet', 'wf-1'), false);
+  assert.equal(storedUnder('{remote}run-9/2/output.data.parquet', 'wf-1'), false);
+  assert.equal(storedUnder('wf-1/2/output.data.parquet', 'wf-1'), false);
+  assert.equal(storedUnder('{remote}wf-1/2/output.data.parquet', ''), false);
+  assert.equal(storedUnder(undefined, 'wf-1'), false);
+});
+
+test('storedReferencesOf lists every {remote} reference of a run record, including ones parseStoredPath rejects', () => {
+  const record = {
+    data: {
+      nodeToOutputMap: {
+        2: { data: { data: '{remote}w/2/output.data.parquet' } },
+        6: { odd: { data: '{remote}w/6/odd-name' }, err: { data: { message: 'x' } } },
+        7: { data: { data: 'not-a-path' } },
+      },
+    },
+  };
+  assert.deepEqual(storedReferencesOf(record).sort(), ['{remote}w/2/output.data.parquet', '{remote}w/6/odd-name']);
+  for (const v of [undefined, {}, { data: {} }, { data: { nodeToOutputMap: null } }]) {
+    assert.deepEqual(storedReferencesOf(v), []);
+  }
 });
 
 test('parseStoredPath rejects anything that is not a stored output reference', () => {
@@ -104,4 +136,30 @@ test('isProblemJson recognises the api-server error content type', () => {
   assert.equal(isProblemJson('application/problem+json;charset=UTF-8'), true);
   assert.equal(isProblemJson('application/json'), false);
   assert.equal(isProblemJson(undefined), false);
+});
+
+test('rekeyNode renames one node and both ends of its edges without touching the input', () => {
+  const model = {
+    nodes: [{ id: '2' }, { id: '3' }],
+    edges: [{ source: '2', target: '3' }, { source: '3', target: '2' }, { source: '3', target: '4' }],
+  };
+  const copy = rekeyNode(model, '2', '../escape');
+  assert.deepEqual(copy.nodes.map((n) => n.id), ['../escape', '3']);
+  assert.deepEqual(copy.edges, [
+    { source: '../escape', target: '3' },
+    { source: '3', target: '../escape' },
+    { source: '3', target: '4' },
+  ]);
+  assert.equal(model.nodes[0].id, '2');
+  assert.equal(model.edges[0].source, '2');
+  assert.throws(() => rekeyNode(model, '9', 'x'), /no node '9'/);
+});
+
+test('latin1Bytes writes one byte per character, keeps NUL as a JSON escape and refuses non-Latin-1', () => {
+  const bytes = [...new Uint8Array(latin1Bytes({ d: 'caf\u00e9', s: 'a\u0000b' }))];
+  const text = '{"d":"caf\u00e9","s":"a\\u0000b"}';
+  assert.deepEqual(bytes, [...text].map((c) => c.charCodeAt(0)));
+  assert.equal(bytes.includes(0xe9), true);
+  assert.equal(bytes.includes(0x00), false);
+  assert.throws(() => latin1Bytes({ x: '\u20ac' }), /U\+20AC has no ISO-8859-1 byte/);
 });

@@ -1,12 +1,14 @@
 // api-server: /api/v1/workflow/schedule (create, get, list, pause, unpause, trigger, delete).
 // Schedules use a far-future cron, so they never fire on their own; `trigger` is the only thing that starts a run.
+// The triggered run is followed to its end and its node output is read by the run record's `workflowId`: a scheduled
+// run's id is chosen by Temporal (`<scheduleId>-<time>`), and its outputs are stored under that id too.
 //   ./run.sh suites/api/schedules.js
 import { check, fail, sleep } from 'k6';
 import { cfg } from '../../lib/config.js';
 import { tenant, tenantIds } from '../../lib/tenant.js';
 import { FIXTURE_NODES, missingNodes } from '../../lib/capabilities.js';
-import { workflowModel } from '../../lib/workflows.js';
-import { newRunId, pageContent, safeJson } from '../../lib/util.js';
+import { outputPath, waitForRecord, workflowModel } from '../../lib/workflows.js';
+import { isTerminal, newRunId, outputsOf, pageContent, safeJson, storedReferencesOf, storedUnder } from '../../lib/util.js';
 
 export const options = {
   vus: 1,
@@ -97,6 +99,32 @@ export default function (d) {
       'a triggered schedule produces a run linked to it': (r) => !!r && r.scheduleId === id,
       'the triggered run is owned by the schedule\'s owner': (r) => !!r && r.ownedBy === d.owner,
     });
+
+    // --- the triggered run finishes, and its outputs are stored and read by its workflow id
+    if (triggered) {
+      const scheduledId = triggered.workflowId;
+      console.log(`scheduled run workflowId=${scheduledId} (contains ':': ${String(scheduledId).indexOf(':') >= 0})`);
+      const record = waitForRecord(t, scheduledId, (r) => isTerminal(r.status) && outputsOf(r).length > 0, cfg.workflowTimeoutSec);
+      const references = storedReferencesOf(record);
+      const output = outputsOf(record)[0];
+      check(record, {
+        'the triggered run finishes (FINISHED)': (r) => !!r && r.status === 'FINISHED',
+        'the triggered run\'s stored outputs start with {remote}<its workflowId>/': () =>
+          references.length > 0 && references.every((ref) => storedUnder(ref, scheduledId)),
+      });
+      if (output) {
+        const page = t.get(A, outputPath(scheduledId, output, 0, 5), { endpoint: 'sched_output' });
+        check(page, {
+          'the triggered run\'s node output is read by its workflowId (200)': (r) => r.status === 200,
+          'the triggered run\'s node output has rows': (r) => ((safeJson(r.body) || {}).totalElements || 0) > 0,
+        });
+        check(o.get(A, outputPath(scheduledId, output, 0, 5), { endpoint: 'sched_output_other' }), {
+          'other tenant gets 404 for the triggered run\'s node output': (r) => r.status === 404,
+        });
+      } else {
+        check(null, { 'the triggered run\'s node output is read by its workflowId (200)': () => false });
+      }
+    }
 
     // --- unknown ids: every action is 404, never a silent 204
     const ghost = '00000000-0000-0000-0000-000000000000';

@@ -89,6 +89,7 @@ export default function (d) {
     'record carries the workflow snapshot': () => !!(rec.data && rec.data.workflowSnapshot && rec.data.workflowSnapshot.nodes),
     'record carries the stored outputs': () => outputsOf(rec).length > 0,
     'record is owned by the caller': () => rec.ownedBy === d.owner,
+    'record has no runId key (outputs and ownership go by the workflow id)': () => one.status === 200 && !Object.prototype.hasOwnProperty.call(rec, 'runId'),
   });
   check(t.get(A, `${R}/no-such-run`), { 'get of an unknown id is 404': (r) => r.status === 404 });
 

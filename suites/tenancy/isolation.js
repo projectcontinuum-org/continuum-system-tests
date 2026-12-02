@@ -5,8 +5,8 @@ import { check, fail } from 'k6';
 import { cfg } from '../../lib/config.js';
 import { tenant, tenantIds } from '../../lib/tenant.js';
 import { FIXTURE_NODES, missingNodes } from '../../lib/capabilities.js';
-import { expectHidden, startWorkflow, waitForTerminal } from '../../lib/workflows.js';
-import { newRunId, pageContent, safeJson } from '../../lib/util.js';
+import { expectHidden, outputPath, startWorkflow, waitForRecord, waitForTerminal } from '../../lib/workflows.js';
+import { newRunId, outputsOf, pageContent, safeJson } from '../../lib/util.js';
 
 export const options = {
   vus: 1,
@@ -34,15 +34,10 @@ export function setup() {
   }
   const final = waitForTerminal(alice, workflowId, startedAt);
 
-  // Node outputs are stored under the Temporal RUN id, which differs from the workflow id: the workbench takes it
-  // from the first segment of the stored path ({remote}<runId>/<nodeId>/output.<port>.parquet). Read it the same way.
-  const run = safeJson(alice.get(cfg.apiServer, `/api/v1/workflow-runs/${workflowId}`).body) || {};
-  const outputMap = (run.data && run.data.nodeToOutputMap) || {};
-  const firstNode = Object.keys(outputMap)[0];
-  const firstPort = firstNode ? Object.keys(outputMap[firstNode])[0] : undefined;
-  const storedPath = firstNode && firstPort ? String((outputMap[firstNode][firstPort] || {}).data || '') : '';
-  const pathMatch = /^\{remote\}([^/]+)\/([^/]+)\/output\.([^.]+)\./.exec(storedPath);
-  const output = pathMatch ? { runId: pathMatch[1], nodeId: pathMatch[2], outputId: pathMatch[3] } : undefined;
+  // Node outputs are stored and addressed by the workflow id the start call returned
+  // ({remote}<workflowId>/<nodeId>/output.<port>.parquet); node and port come from the stored reference.
+  const run = waitForRecord(alice, workflowId, (r) => outputsOf(r).length > 0, 45);
+  const output = outputsOf(run)[0];
 
   const typeName = `iso-type-${runId}`;
   alice.post(cfg.credentials, '/api/v1/credential-types', { type: typeName, version: '1.0.0', schema: {}, uiSchema: {} });
@@ -75,7 +70,7 @@ export default function (d) {
     'setup: alice workflow finished': (x) => x.final === 'FINISHED',
     'setup: alice credential created': (x) => x.credStatus === 201,
     'setup: alice schedule created': (x) => !!x.scheduleId,
-    'setup: found alice\'s stored output path (run id, node, port)': (x) => !!x.output,
+    'setup: found alice\'s stored output (node, port)': (x) => !!x.output,
   });
 
   // Sanity: alice can see her own things, so a 404 for bob means "not yours", not "broken".
@@ -85,15 +80,23 @@ export default function (d) {
   // The owner CAN read their own node output. This is the check that was missing when ownership scoping broke it:
   // a suite that only proves "bob is denied" also passes when nobody can read anything.
   if (d.output) {
-    const out = `/api/v1/data/${encodeURIComponent(d.output.runId)}/nodes/${encodeURIComponent(d.output.nodeId)}` +
-      `/outputs/${encodeURIComponent(d.output.outputId)}?page=0&pageSize=10`;
+    const out = outputPath(d.workflowId, d.output, 0, 10);
     const mine = alice.get(cfg.apiServer, out, { endpoint: 'node_output' });
     check(mine, {
-      'alice reads her own node output (200)': (r) => r.status === 200,
+      'alice reads her own node output by its workflow id (200)': (r) => r.status === 200,
       'alice\'s node output has rows': (r) => ((safeJson(r.body) || {}).totalElements || 0) > 0,
     });
-    // ...and bob, asking for exactly the same address, does not.
-    expectHidden(bob.get(cfg.apiServer, out, { endpoint: 'node_output' }), 'node output', d.b);
+    // ...and bob, asking for exactly the same address, does not, and his answer is the one for an unknown id.
+    const denied = bob.get(cfg.apiServer, out, { endpoint: 'node_output' });
+    expectHidden(denied, 'node output', d.b);
+    const unknown = bob.get(cfg.apiServer, outputPath('no-such-workflow', d.output), { endpoint: 'node_output' });
+    check(denied, {
+      'bob\'s 404 for alice\'s node output has the same detail as for an unknown workflow id': (r) => {
+        const a = safeJson(r.body) || {};
+        const b = safeJson(unknown.body) || {};
+        return unknown.status === 404 && a.detail === 'Workflow run not found' && a.detail === b.detail;
+      },
+    });
   }
 
   // --- Workflow API: by id -> 404 for bob.
