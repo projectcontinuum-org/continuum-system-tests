@@ -1,5 +1,5 @@
 # ========================================
-# Kafka Service Template (not instantiated)
+# Kafka Service Template (single-node cluster)
 # ========================================
 x-kafka-common: &kafka-common
   image: confluentinc/cp-kafka:latest
@@ -18,10 +18,17 @@ x-kafka-common: &kafka-common
     KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
     KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,BROKER:PLAINTEXT,EXTERNAL:PLAINTEXT
     KAFKA_PROCESS_ROLES: 'controller,broker'
-    KAFKA_CONTROLLER_QUORUM_VOTERS: '1@kafka1:9093,2@kafka2:9093,3@kafka3:9093'
+    KAFKA_CONTROLLER_QUORUM_VOTERS: '1@kafka:9093'
     TOPIC_AUTO_CREATE: "true"
     KAFKA_CONFLUENT_SCHEMA_REGISTRY_URL: http://schema-registry:8080
     CLUSTER_ID: 'ILFgVkHSQceRTtSEDPN7cQ'
+    # One broker: every internal and default topic can only have one replica
+    KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+    KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+    KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+    KAFKA_MIN_INSYNC_REPLICAS: 1
+    KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
 
 services:
   # ========================================
@@ -158,46 +165,20 @@ services:
     restart: unless-stopped
 
   # ========================================
-  # Kafka (Event Streaming) - KRaft Cluster
+  # Kafka (Event Streaming) - single-node KRaft
   # ========================================
-  kafka1:
+  kafka:
     <<: *kafka-common
-    hostname: kafka1
+    hostname: kafka
     ports:
       - "39092:39092"
     environment:
       <<: *kafka-common-env
       KAFKA_NODE_ID: 1
       KAFKA_LISTENERS: BROKER://:19092,EXTERNAL://:39092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: BROKER://kafka1:19092,EXTERNAL://${DOCKER_HOST_IP:-127.0.0.1}:39092
+      KAFKA_ADVERTISED_LISTENERS: BROKER://kafka:19092,EXTERNAL://${DOCKER_HOST_IP:-127.0.0.1}:39092
     volumes:
-      - kafka-data-1:/var/lib/kafka/data
-
-  kafka2:
-    <<: *kafka-common
-    hostname: kafka2
-    ports:
-      - "39093:39093"
-    environment:
-      <<: *kafka-common-env
-      KAFKA_NODE_ID: 2
-      KAFKA_LISTENERS: BROKER://:19092,EXTERNAL://:39093,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: BROKER://kafka2:19092,EXTERNAL://${DOCKER_HOST_IP:-127.0.0.1}:39093
-    volumes:
-      - kafka-data-2:/var/lib/kafka/data
-
-  kafka3:
-    <<: *kafka-common
-    hostname: kafka3
-    ports:
-      - "39094:39094"
-    environment:
-      <<: *kafka-common-env
-      KAFKA_NODE_ID: 3
-      KAFKA_LISTENERS: BROKER://:19092,EXTERNAL://:39094,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: BROKER://kafka3:19092,EXTERNAL://${DOCKER_HOST_IP:-127.0.0.1}:39094
-    volumes:
-      - kafka-data-3:/var/lib/kafka/data
+      - kafka-data:/var/lib/kafka/data
 
   schema-registry:
     image: confluentinc/cp-schema-registry:7.2.1
@@ -207,15 +188,12 @@ services:
       - "38080:8080"
     environment:
       SCHEMA_REGISTRY_HOST_NAME: schema-registry
-      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: PLAINTEXT://kafka1:19092,PLAINTEXT://kafka2:19092,PLAINTEXT://kafka3:19092
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: PLAINTEXT://kafka:19092
       SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8080
+      SCHEMA_REGISTRY_KAFKASTORE_TOPIC_REPLICATION_FACTOR: 1
       JAVA_OPTS: -Djdk.management.agent.startJmxAgent=disabled
     depends_on:
-      kafka1:
-        condition: service_healthy
-      kafka2:
-        condition: service_healthy
-      kafka3:
+      kafka:
         condition: service_healthy
     networks:
       - temporal-network
@@ -227,23 +205,18 @@ services:
       start_period: 20s
     restart: unless-stopped
 
-  kafka-ui:
-    image: provectuslabs/kafka-ui:latest
+  redpanda-console:
+    image: docker.redpanda.com/redpandadata/console:v3.15.0
     ports:
       - "38082:8080"
     environment:
-      KAFKA_CLUSTERS_0_NAME: LOCAL_SPRING_CLOUD
-      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: PLAINTEXT://kafka1:19092,PLAINTEXT://kafka2:19092,PLAINTEXT://kafka3:19092
-      KAFKA_CLUSTERS_0_PROPERTIES_SECURITY_PROTOCOL: PLAINTEXT
-      KAFKA_CLUSTERS_0_SCHEMAREGISTRY: http://schema-registry:8080
+      KAFKA_BROKERS: kafka:19092
+      SCHEMAREGISTRY_ENABLED: "true"
+      SCHEMAREGISTRY_URLS: http://schema-registry:8080
     depends_on:
       schema-registry:
         condition: service_healthy
-      kafka1:
-        condition: service_healthy
-      kafka2:
-        condition: service_healthy
-      kafka3:
+      kafka:
         condition: service_healthy
     networks:
       - temporal-network
@@ -316,17 +289,13 @@ services:
     image: projectcontinuum/continuum-orchestration-service:${CONTINUUM_PLATFORM_VERSION:-0.0.23}
     container_name: continuum-orchestration-service
     environment:
-      CONTINUUM_KAFKA_MAIN_BROKER_LIST: PLAINTEXT://kafka1:19092,PLAINTEXT://kafka2:19092,PLAINTEXT://kafka3:19092
+      CONTINUUM_KAFKA_MAIN_BROKER_LIST: PLAINTEXT://kafka:19092
       CONTINUUM_KAFKA_MAIN_SCHEMA_REGISTRY: http://schema-registry:8080
       TEMPORAL_SERVER_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
       CONTINUUM_API_SERVER_BASE_URL: http://continuum-api-server:8080
     depends_on:
-      kafka1:
-        condition: service_healthy
-      kafka2:
-        condition: service_healthy
-      kafka3:
+      kafka:
         condition: service_healthy
       temporal-search-attributes-init:
         condition: service_completed_successfully
@@ -341,18 +310,14 @@ services:
     image: projectcontinuum/continuum-message-bridge:${CONTINUUM_PLATFORM_VERSION:-0.0.23}
     container_name: continuum-message-bridge
     environment:
-      CONTINUUM_KAFKA_MAIN_BROKER_LIST: PLAINTEXT://kafka1:19092,PLAINTEXT://kafka2:19092,PLAINTEXT://kafka3:19092
+      CONTINUUM_KAFKA_MAIN_BROKER_LIST: PLAINTEXT://kafka:19092
       CONTINUUM_KAFKA_MAIN_SCHEMA_REGISTRY: http://schema-registry:8080
       JAVA_TOOL_OPTIONS: -Dcontinuum.core.bridge.mqtt.server-uri=tcp://mosquitto:1883
       CONTINUUM_DB_URL: jdbc:postgresql://postgresql:5432/continuum
       CONTINUUM_DB_USERNAME: continuum_owner
       CONTINUUM_DB_PASSWORD: continuum-test-password
     depends_on:
-      kafka1:
-        condition: service_healthy
-      kafka2:
-        condition: service_healthy
-      kafka3:
+      kafka:
         condition: service_healthy
       schema-registry:
         condition: service_healthy
@@ -407,7 +372,7 @@ services:
     image: projectcontinuum/continuum-feature-base:0.0.10
     container_name: continuum-feature-base
     environment:
-      CONTINUUM_KAFKA_MAIN_BROKER_LIST: PLAINTEXT://kafka1:19092,PLAINTEXT://kafka2:19092,PLAINTEXT://kafka3:19092
+      CONTINUUM_KAFKA_MAIN_BROKER_LIST: PLAINTEXT://kafka:19092
       CONTINUUM_KAFKA_MAIN_SCHEMA_REGISTRY: http://schema-registry:8080
       TEMPORAL_SERVER_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
@@ -416,11 +381,7 @@ services:
       CONTINUUM_CREDENTIALS_SERVER_BASE_URL: http://continuum-credentials-server:8080
       CONTINUUM_NODE_TASK_QUEUE: CONTINUUM_FEATURE_BASE_TASK_QUEUE
     depends_on:
-      kafka1:
-        condition: service_healthy
-      kafka2:
-        condition: service_healthy
-      kafka3:
+      kafka:
         condition: service_healthy
       temporal-search-attributes-init:
         condition: service_completed_successfully
@@ -437,7 +398,7 @@ services:
     image: projectcontinuum/continuum-feature-cheminformatics:0.0.7
     container_name: continuum-feature-cheminformatics
     environment:
-      CONTINUUM_KAFKA_MAIN_BROKER_LIST: PLAINTEXT://kafka1:19092,PLAINTEXT://kafka2:19092,PLAINTEXT://kafka3:19092
+      CONTINUUM_KAFKA_MAIN_BROKER_LIST: PLAINTEXT://kafka:19092
       CONTINUUM_KAFKA_MAIN_SCHEMA_REGISTRY: http://schema-registry:8080
       TEMPORAL_SERVER_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: default
@@ -446,11 +407,7 @@ services:
       CONTINUUM_CREDENTIALS_SERVER_BASE_URL: http://continuum-credentials-server:8080
       CONTINUUM_NODE_TASK_QUEUE: CONTINUUM_CHEMINFORMATICS_WORKER_TASK_QUEUE
     depends_on:
-      kafka1:
-        condition: service_healthy
-      kafka2:
-        condition: service_healthy
-      kafka3:
+      kafka:
         condition: service_healthy
       temporal-search-attributes-init:
         condition: service_completed_successfully
@@ -535,9 +492,7 @@ volumes:
   mosquitto-log:
     driver: local
   mosquitto-data:
-  kafka-data-1:
-  kafka-data-2:
-  kafka-data-3:
+  kafka-data:
   minio-data:
   ollama-data:
     driver: local

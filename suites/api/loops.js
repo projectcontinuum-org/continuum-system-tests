@@ -11,8 +11,8 @@ import { check, fail, sleep } from 'k6';
 import { cfg } from '../../lib/config.js';
 import { tenant, tenantIds } from '../../lib/tenant.js';
 import { FIXTURE_NODES, missingNodes } from '../../lib/capabilities.js';
-import { expectHidden, startWorkflow, waitForTerminal } from '../../lib/workflows.js';
-import { flattenTree, isProblemJson, isTerminal, newRunId, safeJson } from '../../lib/util.js';
+import { expectHidden, outputPath, startWorkflow, waitForTerminal } from '../../lib/workflows.js';
+import { executionFolderOf, flattenTree, isProblemJson, isTerminal, newRunId, outputsOf, safeJson, storedReferenceEntriesOf, storedReferencesOf, storedUnder } from '../../lib/util.js';
 import {
   BUILTIN_TASK_QUEUE,
   LOOP_CATEGORY,
@@ -36,6 +36,7 @@ import {
 } from '../../lib/loopmodel.js';
 import {
   EVALUATION_THREADS,
+  KOTLIN_SCRIPT_NODE_MODEL,
   THREAD_HOLDING_CONDITION,
   beforeTwoIterationsLoop,
   carriedOverridesOutsideLoop,
@@ -113,7 +114,11 @@ export function setup() {
     sleep(2);
   }
   const found = flattenTree(safeJson(t.get(cfg.apiServer, `${NE}/search?query=Loop`).body)).find((i) => i.id === LOOP_NODE_MODEL);
-  return { runId, owner, other, registeredLoop: found ? found.nodeInfo : undefined };
+  // The carried-override and name-clash scenarios need a node that sets a flow variable of our choosing: Kotlin Script.
+  const kotlin = missingNodes(t, [KOTLIN_SCRIPT_NODE_MODEL]).length === 0
+    ? flattenTree(safeJson(t.get(cfg.apiServer, `${NE}/search?query=Kotlin`).body)).find((i) => i.id === KOTLIN_SCRIPT_NODE_MODEL)
+    : undefined;
+  return { runId, owner, other, registeredLoop: found ? found.nodeInfo : undefined, kotlinScript: kotlin ? kotlin.nodeInfo : undefined };
 }
 
 export default function (d) {
@@ -549,6 +554,8 @@ function runChecks(ctx) {
       (snapshotNode(r, 'L') || {}).type === 'Loop' && (snapshotNode(r, 'score') || {}).parentId === 'L' && (snapshotNode(r, 'split') || {}).parentId === 'L',
   });
 
+  storedOutputChecks(ctx, done['limit 3 with stop-with-warning'], 'a loop run that iterated 3 times');
+
   failedLoop(rec, 'limit 2 with fail', "Loop 'L' reached its limit of 2 iterations and the condition still holds.", 'the limit with fail');
 
   check(rec('check before, false at the start'), {
@@ -613,6 +620,26 @@ function runChecks(ctx) {
   }
 }
 
+/**
+ * Every stored output of a finished loop run lies under `{remote}<workflowId>/` and is readable by that workflow id:
+ * every iteration and retried activity attempt writes into its own execution folder under that id, and nothing goes
+ * under another id.
+ */
+function storedOutputChecks(ctx, run, what) {
+  const record = run && run.record;
+  const workflowId = record && record.workflowId;
+  const references = storedReferencesOf(record);
+  const outputs = outputsOf(record);
+  check(record, {
+    [`${what}: every stored output starts with {remote}<workflowId>/`]: () =>
+      references.length > 0 && references.every((ref) => storedUnder(ref, workflowId)),
+    [`${what}: every stored output names an execution folder under its node`]: () =>
+      storedReferenceEntriesOf(record).length > 0 && storedReferenceEntriesOf(record).every((e) => !!executionFolderOf(e.reference, workflowId, e.nodeId)),
+    [`${what}: every stored output is readable by the workflow id (200)`]: () =>
+      outputs.length > 0 && outputs.every((o) => ctx.t.get(cfg.apiServer, outputPath(workflowId, o, 0, 1), { endpoint: 'loop_output' }).status === 200),
+  });
+}
+
 function start(ctx, name, model) {
   const startedAt = Date.now();
   const res = ctx.t.post(cfg.apiServer, WF, model, { endpoint: 'loop_run_start' });
@@ -622,8 +649,8 @@ function start(ctx, name, model) {
 }
 
 /** Polls a run record until it is terminal; when `watch` is set, records the progress and loop messages it saw. */
-function follow(t, run) {
-  const deadline = Date.now() + cfg.workflowTimeoutSec * 1000;
+function follow(t, run, timeoutSec = cfg.workflowTimeoutSec) {
+  const deadline = Date.now() + timeoutSec * 1000;
   const observed = { progress: [], messages: [] };
   let record;
   while (Date.now() < deadline) {
@@ -707,17 +734,21 @@ function nestedWorkflow(ctx) {
 // Loops that run several iterations: conditions over the default start / end timestamps of members that run only in
 // chosen iterations (see lib/loopscenarios.js for why each one is deterministic)
 
+/** How long the Kotlin Script scenarios may take (two script engines per run, each started cold). */
+const KOTLIN_RUN_TIMEOUT_SEC = 300;
+
 function scenario(ctx, build, ...args) {
   ctx.label += 1;
-  return build({ runId: ctx.d.runId, tenant: ctx.d.owner, label: `loop-${ctx.label}`, templates, registeredLoop: ctx.d.registeredLoop }, ...args);
+  const all = ctx.d.kotlinScript ? { ...templates, KotlinScriptNodeModel: ctx.d.kotlinScript } : templates;
+  return build({ runId: ctx.d.runId, tenant: ctx.d.owner, label: `loop-${ctx.label}`, templates: all, registeredLoop: ctx.d.registeredLoop }, ...args);
 }
 
 /** Starts every run of `models` (name -> model) at once, then follows each to its end; returns name -> record. */
-function runAll(ctx, models, watched = []) {
+function runAll(ctx, models, watched = [], timeoutSec = cfg.workflowTimeoutSec) {
   const started = Object.entries(models).map(([name, model]) => ({ name, watch: watched.includes(name), ...start(ctx, name, model) }));
   const done = {};
   for (const run of started) {
-    done[run.name] = run.workflowId ? follow(ctx.t, run) : { record: undefined, observed: { progress: [], messages: [] } };
+    done[run.name] = run.workflowId ? follow(ctx.t, run, timeoutSec) : { record: undefined, observed: { progress: [], messages: [] } };
   }
   return done;
 }
@@ -731,13 +762,23 @@ function multiIterationChecks(ctx) {
     'member fails in iteration 2': scenario(ctx, memberFailsInIteration2Loop),
     'non-boolean in iteration 2 with fail': scenario(ctx, nonBooleanInIteration2Loop, 'fail'),
     'non-boolean in iteration 2 with treat-as-false': scenario(ctx, nonBooleanInIteration2Loop, 'treat-as-false'),
-    'carried value overrides the outside value': scenario(ctx, carriedOverridesOutsideLoop),
-    'later member wins a name clash': scenario(ctx, laterMemberWinsLoop),
   };
+  // Both need the Kotlin Script node (feature-base); skipped, not failed, when it is not registered. They run in their
+  // own batch after the others, with a longer window: every Kotlin Script run starts a script engine (a few hundred MB
+  // and 10-40 s on a cold worker), and starting them together with the batch above got the worker JVM OOM-killed on a
+  // 7.7 GiB Docker VM, so its activity was retried minutes later.
+  const kotlinModels = {};
+  if (ctx.d.kotlinScript) {
+    kotlinModels['carried value overrides the outside value'] = scenario(ctx, carriedOverridesOutsideLoop);
+    kotlinModels['later member wins a name clash'] = scenario(ctx, laterMemberWinsLoop);
+  } else {
+    console.warn(`SKIP: ${KOTLIN_SCRIPT_NODE_MODEL} is not registered: the carried-override and name-clash loop checks do not run`);
+  }
   const three = validate(ctx, models['three iterations']);
   check(three.res, { 'the three-iteration loop over default timestamps is valid': () => three.body.valid === true && (three.body.errors || []).length === 0 });
 
   const done = runAll(ctx, models, ['three iterations']);
+  Object.assign(done, runAll(ctx, kotlinModels, [], KOTLIN_RUN_TIMEOUT_SEC));
   const rec = (name) => done[name].record;
   const state = (name, node) => nodeState(rec(name), node);
 
@@ -777,6 +818,9 @@ function multiIterationChecks(ctx) {
       state(treatRun, 'after').status === 'SUCCESS' && !!r && r.status === 'FINISHED',
   });
 
+  if (!ctx.d.kotlinScript) {
+    return;
+  }
   const overrideRun = 'carried value overrides the outside value';
   check(rec(overrideRun), {
     'in iteration 2 the entry member sees the carried value, not the outside value of the same name (loop ends after 2 iterations)': () =>

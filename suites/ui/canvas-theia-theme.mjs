@@ -1,7 +1,7 @@
 // Browser scenarios: the workflow canvas (React Flow nodes, edges, handles, controls, loops) follows the active Theia colour theme.
 //
 // Run (workbench WITH the theme changes serving; platform from `make up`; streaming proxy in front of the workbench, see proxy.mjs):
-//   WORKBENCH_URL=http://127.0.0.1:3013 PASSTHROUGH=1 SHOT_DIR=/abs/path/to/screenshots \
+//   WORKBENCH_URL=http://127.0.0.1:3002 PASSTHROUGH=1 SHOT_DIR=/abs/path/to/screenshots \
 //     PUPPETEER_PATH=/abs/path/to/node_modules/puppeteer node suites/ui/canvas-theia-theme.mjs
 // Env: see lib.mjs. ONLY=<comma list of themefollow,scheme,dialogs,cel,runs,deep> runs a subset; an unknown name exits 1. Needs Node 20+.
 // Test data lives in a fresh temp workspace `docker/example-workflows/.ui-test-tmp/systest-<runId>-theme-*` that is removed at the end. Exit code 1 when any check fails.
@@ -13,8 +13,9 @@
 // AC-12 (dialogs/panels + IDE chrome unchanged), AC-13 (CEL error border), AC-14 (no MUI warnings/uncaught errors),
 // AC-15 (node shape, no minimap/background), AC-18 (independent of prefers-color-scheme).
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
-import { launch, record, shot, sleep, makeWorkspace, removeWorkspace, workbenchPath, openWorkflow, openSideTab, setTheme, runScenarios, finishSuite, API, WORKBENCH_URL } from './lib.mjs';
+import { launch, record, shot, sleep, makeWorkspace, removeWorkspace, workbenchPath, openWorkflow, openSideTab, setTheme, runScenarios, finishSuite, API, WORKBENCH_URL, SHOT_DIR } from './lib.mjs';
 
 const runId = Date.now().toString(36);
 const ws = makeWorkspace(runId, 'theme');
@@ -308,7 +309,7 @@ async function scenarioThemeFollow() {
     // Dark -> Light -> Dark round trip: the final Continuum Dark equals the first
     const last = samples['contDark#6'];
     record('AC-7', 'Continuum Dark -> Light -> Dark: every sampled colour returns to its first value', KEYS(last) === KEYS(s0), `first=${KEYS(s0)}\nlast=${KEYS(last)}`);
-    fs.writeFileSync(path.join(process.env.SHOT_DIR || '.', 'samples-themefollow.json'), J(samples, null, 1));
+    fs.writeFileSync(path.join(SHOT_DIR, 'samples-themefollow.json'), J(samples, null, 1));
     // AC-11 hc themes
     for (const key of ['hc#4', 'hcLight#5']) {
       const s = samples[key]; const nm = key.split('#')[0]; const n = s.numbers;
@@ -326,7 +327,7 @@ async function scenarioThemeFollow() {
     const warn = muiWarn(log); const unc = uncaught(log).filter((m) => !/view container is disposed/.test(m.text));
     record('AC-14', `no MUI palette warning in the console over load + ${SEQ.length} theme switches`, warn.length === 0, J(warn.slice(0, 5)));
     record('AC-14', 'no uncaught error (other than the pre-existing Theia "view container is disposed")', unc.length === 0, J(unc.slice(0, 5)));
-    fs.writeFileSync(path.join(process.env.SHOT_DIR || '.', 'console-themefollow.json'), J(log.filter((m) => m.type !== 'debug' && m.type !== 'info'), null, 1));
+    fs.writeFileSync(path.join(SHOT_DIR, 'console-themefollow.json'), J(log.filter((m) => m.type !== 'debug' && m.type !== 'info'), null, 1));
   } finally { await browser.close(); }
 }
 
@@ -541,24 +542,38 @@ const cueOf = (n) => ({ colour: [n.border, n.capt?.color].join('|'), shape: [n.s
 /** Errors a cancelling browser may log because the viewer's own cancel was rejected; that is reported by its own check, not twice. */
 const REJECTED_CANCEL = [/^http \d{3} POST \S+\/workflow\/[^/]+\/cancel/, /^console .*cancel/i];
 
-/** Run a workflow from the editor and keep the first snapshot of every node status the viewer shows (see installRecorder). */
-async function liveRun({ theme, name, cancel = false }) {
+/** The feature-base worker of the local compose stack. A node stays SCHEDULED only for the 40-50 ms between its dispatch and the worker
+ *  reporting BUSY, too short to catch reliably. While the worker container is paused, dispatched nodes wait in the task queue and stay
+ *  SCHEDULED, so the viewer shows that state for as long as the suite wants; the worker is unpaused as soon as the state was recorded
+ *  (and in a finally). Local compose only; THEME_WORKER_CONTAINER names another container, THEME_HOLD_SCHEDULED=false keeps the old timing. */
+const WORKER_CONTAINER = process.env.THEME_WORKER_CONTAINER || 'continuum-feature-base';
+const canHoldScheduled = () => process.env.THEME_HOLD_SCHEDULED !== 'false' && ['localhost', '127.0.0.1'].includes(new URL(API).hostname);
+const workerCtl = (verb) => { try { execFileSync('docker', [verb, WORKER_CONTAINER], { stdio: 'pipe' }); return true; } catch (e) { console.log(`WARN  docker ${verb} ${WORKER_CONTAINER} failed: ${String(e.stderr || e.message).trim().slice(0, 160)}`); return false; } };
+
+/** Run a workflow from the editor and keep the first snapshot of every node status the viewer shows (see installRecorder).
+ *  With hold, the worker is paused before the run starts so the SCHEDULED state is on screen long enough to record. */
+async function liveRun({ theme, name, cancel = false, hold = false }) {
   const { browser, page } = await launch({ allow: cancel ? REJECTED_CANCEL : [] }); const log = collect(page);
   await openWorkflow(page, ws, name); await setTheme(page, THEMES[theme]); await fit(page);
   await installRecorder(page);
-  await startRunAndOpenViewer(page);
+  let paused = hold && canHoldScheduled() && workerCtl('pause');
+  const release = () => { if (paused) { workerCtl('unpause'); paused = false; } };
   const seen = {}; let v = null; let cancelInfo = null; const t0 = Date.now();
-  while (Date.now() - t0 < 150000) {
-    const cur = await viewerSnap(page);
-    if (cur) {
-      v = cur;
-      const rec = await page.evaluate(() => window.__seen);
-      for (const [k, n] of Object.entries(rec)) if (!seen[k]) { seen[k] = n; if (['scheduled', 'busy', 'cancelled', 'failed'].includes(k)) await shot(page, `50-run-${name.replace('.cwf', '')}-${theme}-${k}`); }
-      if (cancel && !cancelInfo && cur.nodes.some((n) => n.id === 'slow' && n.status === 'busy')) cancelInfo = await viewerCancel(page);
-      if (cur.nodes.length && cur.nodes.every((n) => ['success', 'failed', 'skipped', 'cancelled'].includes(n.status))) break;
+  try {
+    await startRunAndOpenViewer(page);
+    while (Date.now() - t0 < 150000) {
+      const cur = await viewerSnap(page);
+      if (cur) {
+        v = cur;
+        const rec = await page.evaluate(() => window.__seen);
+        for (const [k, n] of Object.entries(rec)) if (!seen[k]) { seen[k] = n; if (['scheduled', 'busy', 'cancelled', 'failed'].includes(k)) await shot(page, `50-run-${name.replace('.cwf', '')}-${theme}-${k}`); }
+        if (paused && (seen.scheduled || Date.now() - t0 > 30000)) { await sleep(500); release(); }
+        if (cancel && !cancelInfo && cur.nodes.some((n) => n.id === 'slow' && n.status === 'busy')) cancelInfo = await viewerCancel(page);
+        if (cur.nodes.length && cur.nodes.every((n) => ['success', 'failed', 'skipped', 'cancelled'].includes(n.status))) break;
+      }
+      await sleep(100);
     }
-    await sleep(100);
-  }
+  } finally { release(); }
   await sleep(1200); v = await viewerSnap(page); await page.evaluate(() => window.__observer.disconnect());
   for (const [k, n] of Object.entries(await page.evaluate(() => window.__seen))) if (!seen[k]) seen[k] = n;
   return { browser, page, seen, v, log, cancelInfo };
@@ -598,7 +613,7 @@ async function scenarioRuns() {
   write('status.cwf', buildStatusMix()); write('cancel.cwf', buildCancelMix());
   const per = {}; const keepA = {};
   for (const theme of ['contDark', 'contLight']) {
-    const A = await liveRun({ theme, name: 'status.cwf' });
+    const A = await liveRun({ theme, name: 'status.cwf', hold: true });
     const B = await liveRun({ theme, name: 'cancel.cwf', cancel: true });
     per[theme] = { ...A.seen, ...Object.fromEntries(Object.entries(B.seen).filter(([k]) => k === 'cancelled')) };
     record('RUN', `${THEMES[theme]}: run A reached terminal states (statuses seen ${J(Object.keys(A.seen))})`, ['success', 'failed', 'skipped'].every((k) => A.seen[k]));

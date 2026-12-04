@@ -1,7 +1,7 @@
 // Browser scenarios for the Loop node, part 1: palette drop, membership, move, resize, collapse, delete.
 //
 // Run (workbench with the loop changes serving; platform from `make up`; streaming proxy in front, see proxy.mjs):
-//   WORKBENCH_URL=http://127.0.0.1:3013 PASSTHROUGH=1 SHOT_DIR=/abs/path/to/screenshots node suites/ui/loops.mjs
+//   WORKBENCH_URL=http://127.0.0.1:3002 PASSTHROUGH=1 SHOT_DIR=/abs/path/to/screenshots node suites/ui/loops.mjs
 // Env: see lib.mjs. Needs Node 20+ and puppeteer (PUPPETEER_PATH). Test data lives in a fresh temp workspace
 // `docker/example-workflows/.ui-test-tmp/systest-<runId>-loops-*` (the folder the compose workbench mounts) that is removed at the end. Exit code 1 when any check fails. A real run takes about 4 minutes.
 //   ONLY=palette|badge|delete|reload  (comma list). `badge`, `delete` and `reload` read files that `palette` saves, so they need `palette` too.

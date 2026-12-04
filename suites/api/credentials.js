@@ -1,10 +1,13 @@
 // credentials-server: /api/v1/credential-types and /api/v1/credentials (CRUD, validation, tenant scoping).
 // Each tenant has its own credential namespace; credential types are shared and cannot be deleted.
+// A NUL anywhere in a body (data key, description, secret value, type schema) is 400 "Invalid request body" with a
+// pointer and nothing stored or echoed, also for a Latin-1 body; an unknown charset name on a JSON media type is 400,
+// text/plain stays 415 (also with an unknown charset such as klingon).
 //   ./run.sh suites/api/credentials.js
 import { check } from 'k6';
 import { cfg } from '../../lib/config.js';
 import { tenant, tenantIds } from '../../lib/tenant.js';
-import { newRunId, safeJson } from '../../lib/util.js';
+import { isProblemJson, latin1Bytes, newRunId, safeJson } from '../../lib/util.js';
 
 export const options = {
   vus: 1,
@@ -132,9 +135,122 @@ export default function (d) {
     made.length = 0;
     check(t.get(U, `${C}/${name}`), { 'a deleted credential is 404': (r) => r.status === 404 });
     check(t.del(U, `${C}/${name}`), { 'deleting it again is 404': (r) => r.status === 404 });
+
+    nulAndCharsetChecks(t, o, d, U, type, valid, made);
   } finally {
     for (const n of made) {
       t.del(U, `${C}/${n}`);
     }
   }
+}
+
+// A NUL (\u0000) anywhere in a credentials JSON body is 400 "Invalid request body" with a pointer, before anything is
+// stored: PostgreSQL jsonb and text cannot hold it (it used to be a 500), and inside a secret value it would have been
+// stored encrypted. The response never echoes the value (it may be a secret) or the NUL. The same holds when the body
+// is sent as Latin-1 (`charset=ISO-8859-1`, with an `é` that is not valid UTF-8), and an unknown charset name is 400.
+function nulAndCharsetChecks(t, o, d, U, type, valid, made) {
+  const LATIN1 = 'application/json;charset=ISO-8859-1';
+  const SECRET = 'TopSecretValue';
+  const notStored = (credName, label) => {
+    check(t.get(U, `${C}/${credName}`), { [`${label}: nothing is stored (get by name is 404)`]: (r) => r.status === 404 });
+    check(safeJson(t.get(U, C).body) || [], { [`${label}: the owner's list does not contain it`]: (l) => Array.isArray(l) && !l.some((c) => c.name === credName) });
+  };
+  const refused = (res, label, pointer) => {
+    const p = safeJson(res.body) || {};
+    check(res, {
+      [`${label} is 400 problem+json "Invalid request body"`]: (r) => r.status === 400 && isProblemJson(r.headers['Content-Type']) && p.title === 'Invalid request body',
+      [`${label}: the pointer is ${pointer} and error repeats the detail`]: () => p.pointer === pointer && typeof p.detail === 'string' && p.error === p.detail,
+      [`${label}: the response echoes no NUL and no value`]: (r) =>
+        r.body.indexOf('\u0000') === -1 && r.body.indexOf(SECRET) === -1 && r.body.indexOf('Secret') === -1 && r.body.indexOf('caf') === -1,
+    });
+  };
+  const cases = [
+    ['a NUL in a data key', 'nulkey', { data: { 'us\u0000er': SECRET } }, '/data/us\\u0000er'],
+    ['a NUL in the description', 'nuldesc', { description: `Secret\u0000${SECRET}` }, '/description'],
+    ['a NUL inside a secret value', 'nulvalue', { data: { user: 'u', secret: `${SECRET}\u0000tail` } }, '/data/secret'],
+  ];
+  for (const [label, suffix, change, pointer] of cases) {
+    const credName = `${valid.name}-${suffix}`;
+    const body = { ...valid, name: credName, ...change };
+    const res = t.post(U, C, body, { endpoint: 'cred_create_nul' });
+    if (res.status === 201) {
+      made.push(credName);
+    }
+    refused(res, `create with ${label}`, pointer);
+    notStored(credName, `create with ${label}`);
+
+    const latinName = `${credName}-latin1`;
+    // Every Latin-1 body carries an é (byte 0xE9, not valid UTF-8), so a raw-bytes-only check would miss the NUL.
+    const latinBody = { ...body, name: latinName, description: `café ${body.description}` };
+    const latin = t.postRaw(U, C, latin1Bytes(latinBody), LATIN1, { endpoint: 'cred_create_latin1_nul' });
+    if (latin.status === 201) {
+      made.push(latinName);
+    }
+    refused(latin, `Latin-1 create with ${label}`, pointer);
+    notStored(latinName, `Latin-1 create with ${label}`);
+  }
+
+  // Update and credential-type bodies are checked the same way.
+  const upName = `${valid.name}-upd`;
+  const upCreated = t.post(U, C, { ...valid, name: upName });
+  if (upCreated.status === 201) {
+    made.push(upName);
+  }
+  check(upCreated, { 'a credential for the NUL update check is created (201)': (r) => r.status === 201 });
+  refused(t.put(U, `${C}/${upName}`, { description: 'Secret\u0000x' }, { endpoint: 'cred_update_nul' }), 'update with a NUL in the description', '/description');
+  check(safeJson(t.get(U, `${C}/${upName}`).body) || {}, {
+    'after the refused update the stored credential is unchanged': (c) => c.description === valid.description && c.data && c.data.secret === valid.data.secret,
+  });
+  const nulType = `${type}-nul`;
+  refused(t.post(U, T, { type: nulType, version: '1.0.0', schema: { title: 'Secret\u0000x' }, uiSchema: {} }, { endpoint: 'ctype_create_nul' }),
+    'credential type create with a NUL in the schema', '/schema/title');
+  check(t.get(U, `${T}/${nulType}/1.0.0`), { 'the refused credential type is not stored (404)': (r) => r.status === 404 });
+
+  // A valid Latin-1 body is accepted and decoded: create, read and delete work.
+  const okName = `${valid.name}-latin1-ok`;
+  const ok = t.postRaw(U, C, latin1Bytes({ ...valid, name: okName, description: 'résumé', data: { user: 'u', secret: 'café' } }), LATIN1, { endpoint: 'cred_create_latin1_ok' });
+  if (ok.status === 201) {
+    made.push(okName);
+  }
+  check(ok, { 'a valid Latin-1 credential without NUL is created (201)': (r) => r.status === 201 });
+  const okRead = t.get(U, `${C}/${okName}`);
+  const okBody = safeJson(okRead.body) || {};
+  check(okRead, {
+    'the Latin-1 credential reads back with the decoded é in description and secret': (r) =>
+      r.status === 200 && okBody.description === 'résumé' && okBody.data && okBody.data.secret === 'café',
+  });
+  check(o.get(U, `${C}/${okName}`), { 'the Latin-1 credential: other tenant gets 404': (r) => r.status === 404 });
+  check(t.del(U, `${C}/${okName}`), { 'the Latin-1 credential is deleted (204)': (r) => r.status === 204 });
+  check(t.get(U, `${C}/${okName}`), { 'the deleted Latin-1 credential is 404': (r) => r.status === 404 });
+
+  const unknownName = `${valid.name}-badcharset`;
+  const unknown = t.postRaw(U, C, JSON.stringify({ ...valid, name: unknownName }), 'application/json;charset=x-systest-no-such-charset', { endpoint: 'cred_create_bad_charset' });
+  if (unknown.status === 201) {
+    made.push(unknownName);
+  }
+  const up = safeJson(unknown.body) || {};
+  check(unknown, {
+    'a credential body with an unknown charset name is 400 "Invalid request body", not 415': (r) =>
+      r.status === 400 && isProblemJson(r.headers['Content-Type']) && up.title === 'Invalid request body' && up.pointer === undefined && typeof up.error === 'string',
+    'the unknown-charset rejection does not echo the charset name or the secret': (r) =>
+      r.body.indexOf('x-systest-no-such-charset') === -1 && r.body.indexOf(valid.data.secret) === -1,
+  });
+  notStored(unknownName, 'create with an unknown charset');
+  check(t.postRaw(U, C, 'hello', 'text/plain', { endpoint: 'cred_create_text' }), { 'a text/plain credential body is still 415': (r) => r.status === 415 });
+  // Only a JSON media type with an unknown charset is 400; a non-JSON type keeps its 415 whatever the charset.
+  check(t.postRaw(U, C, 'hello', 'text/plain;charset=klingon', { endpoint: 'cred_create_text_bad_charset' }), {
+    'a text/plain credential body with an unknown charset (klingon) is 415, not 400': (r) => r.status === 415,
+  });
+  const klingonName = `${valid.name}-klingon`;
+  const klingon = t.postRaw(U, C, JSON.stringify({ ...valid, name: klingonName }), 'application/json;charset=klingon', { endpoint: 'cred_create_klingon' });
+  if (klingon.status === 201) {
+    made.push(klingonName);
+  }
+  const kp = safeJson(klingon.body) || {};
+  check(klingon, {
+    'a JSON credential body with charset=klingon is still 400 "Invalid request body"': (r) =>
+      r.status === 400 && isProblemJson(r.headers['Content-Type']) && kp.title === 'Invalid request body' &&
+      r.body.indexOf('klingon') === -1 && r.body.indexOf(valid.data.secret) === -1,
+  });
+  notStored(klingonName, 'create with charset=klingon');
 }

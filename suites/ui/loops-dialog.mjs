@@ -1,7 +1,7 @@
 // Browser scenarios for the Loop node, part 2: condition dialog, visuals, run display, theme, mouse input.
 //
 // Run (workbench with the loop changes serving; platform from `make up` or a local stack on 8080/8083; streaming proxy in front, see proxy.mjs):
-//   WORKBENCH_URL=http://127.0.0.1:3013 PASSTHROUGH=1 SHOT_DIR=/abs/path/to/screenshots node suites/ui/loops-dialog.mjs
+//   WORKBENCH_URL=http://127.0.0.1:3002 PASSTHROUGH=1 SHOT_DIR=/abs/path/to/screenshots node suites/ui/loops-dialog.mjs
 // Env: see lib.mjs; KEEP=1 keeps the temp workspace; DIRS=<comma list of right,below,left,above> limits the drag-out scenario.
 // A real run of every scenario takes about 16 minutes. Test data lives in a temp workspace docker/example-workflows/.ui-test-tmp/systest-<runId>-loops-*.
 //   ONLY=<comma list> of: visual, run, status-contrast, shapes, dialog, design, dragout, collapse, mouse, payload, r5edges, r5resize, r5theme

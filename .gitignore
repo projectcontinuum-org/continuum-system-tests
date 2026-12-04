@@ -6,6 +6,8 @@ summary.json
 summary-load-*.json
 # Browser-test screenshots are local evidence and should not be committed.
 /screenshots/
+# Per-suite logs of `make full`.
+/reports/
 # Local environment files hold secrets or local overrides.
 .env.local
 docker/example-workflows/**
