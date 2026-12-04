@@ -40,7 +40,7 @@ tenancy:
 	./run.sh tenancy
 
 # Every suite under suites/api/, one after another. Stops at the first failing suite.
-API_SUITES = workflow runs schedules node-explorer data credentials loops
+API_SUITES = workflow runs schedules node-explorer data node-run-folders credentials loops
 api:
 	@set -e; for s in $(API_SUITES); do echo "=== api/$$s"; ./run.sh suites/api/$$s.js --quiet; done
 
@@ -98,8 +98,8 @@ ui:
 	@if [ -n "$$ONLY" ]; then echo "make ui: ONLY picks scenarios of one suite; run ONLY=$$ONLY node suites/ui/<suite>.mjs instead" >&2; exit 2; fi
 	@$(UI_GUARD); fail=0; for s in $(UI_SUITES); do echo "=== ui/$$s"; env $(UI_ENV) node suites/ui/$$s.mjs || fail=1; done; exit $$fail
 
-# The Node Outputs dialog suite (suites/ui/node-outputs.mjs), against the same compose workbench. Not part of `ui`: its `oldrun`
-# scenario rewrites one of its own runs with `docker exec psql` and `aws s3 mv` on the compose MinIO, so it needs docker and the aws CLI.
+# The Node Outputs dialog suite (suites/ui/node-outputs.mjs), against the same compose workbench. Not part of `ui`: it is a
+# focused run-viewer suite run separately with `node`.
 ui-node-outputs:
 	@$(UI_GUARD); env $(UI_ENV) node suites/ui/node-outputs.mjs
 

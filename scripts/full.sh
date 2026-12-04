@@ -20,7 +20,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-API_SUITES=(workflow runs schedules node-explorer data credentials loops cluster-manager)
+API_SUITES=(workflow runs schedules node-explorer data node-run-folders credentials loops cluster-manager)
 UI_SUITES=(loops loops-dialog canvas-theia-theme)
 LOAD_PROFILES=${LOAD_PROFILES:-throughput stress spike soak}
 

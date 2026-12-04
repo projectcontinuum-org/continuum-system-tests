@@ -1,6 +1,7 @@
 // api-server: /api/v1/data (node output preview) and the CONTNM-161 input-validation regression checks.
 // Outputs are stored and addressed by the run's workflow id, the id `POST /api/v1/workflow` returns: every stored
-// reference is `{remote}<workflowId>/<nodeId>/output.<port>.parquet`, and only node and port come from it.
+// reference is `{remote}<workflowId>/<nodeId>/<executionFolder>/output.<port>.parquet` (one execution folder per
+// attempt), and only node and port come from it; the api-server finds the execution folder from the run record.
 // A node id outside ^[A-Za-z0-9_]{1,64}$ (`../escape`, a control character, `node-2`) is 400 problem+json at start and
 // at schedule create, and validate reports it (valid:false); nothing is stored. A NUL anywhere in a JSON body is 400
 // "Invalid request body" with a JSON pointer to it and no NUL echoed back, also when the body is sent as Latin-1
@@ -13,7 +14,7 @@ import { cfg } from '../../lib/config.js';
 import { tenant, tenantIds } from '../../lib/tenant.js';
 import { FIXTURE_NODES, missingNodes } from '../../lib/capabilities.js';
 import { outputPath, startWorkflow, waitForRecord, waitForTerminal, workflowModel } from '../../lib/workflows.js';
-import { isProblemJson, latin1Bytes, newRunId, outputsOf, pageContent, rekeyNode, safeJson, storedReferencesOf, storedUnder } from '../../lib/util.js';
+import { executionFolderOf, isProblemJson, latin1Bytes, newRunId, outputsOf, pageContent, rekeyNode, safeJson, storedReferenceEntriesOf, storedReferencesOf, storedUnder } from '../../lib/util.js';
 
 export const options = {
   vus: 1,
@@ -36,7 +37,7 @@ export function setup() {
   waitForTerminal(t, workflowId, startedAt);
   const record = waitForRecord(t, workflowId, (r) => outputsOf(r).length > 0, 45);
   const outputs = outputsOf(record);
-  return { runId, owner, other, workflowId, output: outputs[0], outputs, references: storedReferencesOf(record) };
+  return { runId, owner, other, workflowId, output: outputs[0], outputs, references: storedReferencesOf(record), entries: storedReferenceEntriesOf(record) };
 }
 
 export default function (d) {
@@ -52,6 +53,8 @@ export default function (d) {
   check(d, {
     'every stored reference of the run starts with {remote}<workflowId>/': (x) =>
       x.references.length > 0 && x.references.every((ref) => storedUnder(ref, x.workflowId)),
+    'every stored reference names an execution folder <yyyyMMdd>T<HHmmssSSS>Z-<uuid v4> under its node': (x) =>
+      x.entries.length > 0 && x.entries.every((e) => !!executionFolderOf(e.reference, x.workflowId, e.nodeId)),
   });
 
   // --- the owner reads rows

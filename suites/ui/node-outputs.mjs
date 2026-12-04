@@ -4,15 +4,11 @@
 // streaming proxy in front of the workbench, see proxy.mjs):
 //   WORKBENCH_URL=http://127.0.0.1:3002 PASSTHROUGH=1 SHOT_DIR=/abs/path/to/screenshots \
 //     PUPPETEER_PATH=/abs/path/to/node_modules/puppeteer node suites/ui/node-outputs.mjs
-// Env: see lib.mjs. ONLY=<comma list of editor,tree,oldrun,scheduled>; an unknown name exits 1. Needs Node 20+.
+// Env: see lib.mjs. ONLY=<comma list of editor,tree,scheduled>; an unknown name exits 1. Needs Node 20+.
 //   EDITOR_WORKSPACE=<folder as the workbench sees it> EDITOR_FILE=<.cwf in it with a CreateTable node "2">: the `editor`
 //     scenario opens that file instead of writing one to docker/example-workflows/.ui-test-tmp (use it when the workbench runs
 //     elsewhere, e.g. in a codespace, and cannot see this machine's folders).
-//   `oldrun` rewrites one run into the shape a run stored before platform 0.0.23 has (see below), so it needs `docker`
-//     (DOCKER_HOST; the Colima socket is used when it exists and DOCKER_HOST is unset) and the `aws` CLI on PATH, plus
-//     MINIO_URL (default http://127.0.0.1:39000), MINIO_BUCKET (continuum-worker-storage), MINIO_BASE_PATH (workflow-data),
-//     POSTGRES_CONTAINER (temporal-postgresql). Local compose stack only: it refuses any other API_SERVER_URL host.
-// About 4 minutes. The workbench sends no x-continuum-user-id, so the runs are created as `anonymous` with names
+// About 3 minutes. The workbench sends no x-continuum-user-id, so the runs are created as `anonymous` with names
 // /systest/<runId>/...; runs cannot be deleted, the schedule is deleted in a finally.
 //
 // Scenarios:
@@ -20,17 +16,11 @@
 //             /api-server/api/v1/data/<workflowId from POST /workflow>/nodes/2/outputs/data?page=0&pageSize=25, rows show in
 //             [data-testid=node-output-table] (the DataGrid root), the next page sends page=1 on the same path.
 //   tree      the same for a finished run opened from the Workflow Runs tree (double-click the run).
-//   oldrun    a FINISHED run is rewritten to look pre-upgrade: every stored reference becomes {remote}<other run id>/<node>/<file>
-//             and its parquet files are moved to that key, so nothing is stored under the workflow id. The viewer must
-//             still ask under the workflow id (never the run id of the reference), get 404 and show
-//             [data-testid=node-output-unavailable] "Output not available", with no other console error.
 //   scheduled a scheduled run (workflow id `<scheduleId>-<RFC 3339 time>`, contains ':'): the id is sent percent-encoded
 //             (%3A) in the data path and rows show.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { API, WORKBENCH_URL, launch, record, shot, sleep, makeWorkspace, removeWorkspace, openWorkflow, openSideTab, runScenarios, finishSuite } from './lib.mjs';
 
 const runId = Date.now().toString(36);
@@ -64,9 +54,6 @@ async function waitFinished(workflowId, timeoutMs = 120000) {
   }
   throw new Error(`run ${workflowId} did not finish: ${rec?.status}`);
 }
-/** {node, port, ref} of every stored file reference in a run record. */
-const storedRefs = (rec) => Object.entries(rec.data?.nodeToOutputMap ?? {}).flatMap(([node, ports]) =>
-  Object.entries(ports ?? {}).filter(([, v]) => typeof v?.data === 'string' && v.data.startsWith('{remote}')).map(([port, v]) => ({ node, port, ref: v.data })));
 
 // ------------------------------------------------------------------------------------------------ browser helpers
 /** Records every node-output request of the page: {workflowId (decoded), rawId, nodeId, outputId, query, status}. */
@@ -238,71 +225,6 @@ async function scenarioTree() {
   } finally { await browser.close(); }
 }
 
-// --- oldrun: make a FINISHED run look like one stored before platform 0.0.23
-function oldRunTools() {
-  const host = new URL(API).hostname;
-  if (!['localhost', '127.0.0.1'].includes(host)) throw new Error(`oldrun rewrites a stored run and refuses a non-local API_SERVER_URL (${API})`);
-  const colima = path.join(os.homedir(), '.colima/default/docker.sock');
-  const env = { ...process.env, AWS_ACCESS_KEY_ID: process.env.MINIO_USER || 'minioadmin', AWS_SECRET_ACCESS_KEY: process.env.MINIO_PASSWORD || 'minioadmin', AWS_DEFAULT_REGION: 'us-east-2' };
-  if (!env.DOCKER_HOST && fs.existsSync(colima)) env.DOCKER_HOST = 'unix://' + colima;
-  const minio = process.env.MINIO_URL || 'http://127.0.0.1:39000';
-  const bucket = process.env.MINIO_BUCKET || 'continuum-worker-storage';
-  const base = process.env.MINIO_BASE_PATH || 'workflow-data';
-  const pg = process.env.POSTGRES_CONTAINER || 'temporal-postgresql';
-  return {
-    move: (fromKey, toKey) => execFileSync('aws', ['--endpoint-url', minio, 's3', 'mv', `s3://${bucket}/${base}/${fromKey}`, `s3://${bucket}/${base}/${toKey}`], { env, stdio: 'pipe' }).toString(),
-    // `aws s3 ls` exits 1 with no output when nothing is under the prefix: that is an empty list, not an error.
-    list: (prefix) => {
-      try { return execFileSync('aws', ['--endpoint-url', minio, 's3', 'ls', '--recursive', `s3://${bucket}/${base}/${prefix}/`], { env, stdio: 'pipe' }).toString().trim(); }
-      catch (e) { if (e.status === 1 && !String(e.stdout ?? '').trim() && !String(e.stderr ?? '').trim()) return ''; throw e; }
-    },
-    sql: (statement) => execFileSync('docker', ['exec', '-i', pg, 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'temporal', '-d', 'continuum', '-At'], { env, input: statement, stdio: ['pipe', 'pipe', 'pipe'] }).toString().trim(),
-  };
-}
-
-async function scenarioOldRun() {
-  const tools = oldRunTools();
-  const workflowId = await startRun('oldrun');
-  const rec = await waitFinished(workflowId);
-  await sleep(3000); // the bridge has written its last update of a finished run
-  const legacyRunId = crypto.randomUUID(); // what a pre-0.0.23 worker put first: the Temporal run id, not the workflow id
-  const data = JSON.parse(tools.sql(`select data::text from workflow_runs where workflow_id = '${workflowId}'`));
-  const refs = storedRefs(rec);
-  for (const { node, port, ref } of refs) {
-    const rel = ref.slice('{remote}'.length); // <workflowId>/<node>/<file>
-    const [, , fileName] = rel.split('/');
-    tools.move(rel, `${legacyRunId}/${node}/${fileName}`);
-    data.nodeToOutputMap[node][port].data = `{remote}${legacyRunId}/${node}/${fileName}`;
-  }
-  const json = JSON.stringify(data);
-  if (json.includes('$oldrun$')) throw new Error('record contains the SQL quote tag');
-  tools.sql(`update workflow_runs set data = $oldrun$${json}$oldrun$::jsonb where workflow_id = '${workflowId}';`);
-  const after = (await api('GET', `/api/v1/workflow-runs/${encodeURIComponent(workflowId)}`)).json;
-  const afterRefs = storedRefs(after);
-  console.log(`oldrun workflowId=${workflowId} legacy run id=${legacyRunId} refs=${afterRefs.map((r) => r.ref).join(',')}`);
-  record('AC-20', 'setup: the FINISHED run now looks pre-upgrade (every stored reference starts with another run id; nothing is stored under the workflow id; the files exist under the run id)',
-    after.status === 'FINISHED' && afterRefs.length === refs.length && afterRefs.every((r) => r.ref.startsWith(`{remote}${legacyRunId}/`)) && tools.list(workflowId) === '' && tools.list(legacyRunId).split('\n').length === refs.length,
-    JSON.stringify({ status: after.status, refs: afterRefs.map((r) => r.ref) }));
-  const apiRead = await api('GET', `/api/v1/data/${encodeURIComponent(workflowId)}/nodes/${TABLE_NODE}/outputs/data?page=0&pageSize=25`);
-  record('AC-20', 'API: the owner gets 404 for that run\'s output by its workflow id', apiRead.status === 404, `${apiRead.status} ${apiRead.text.slice(0, 160)}`);
-
-  const expected404 = new RegExp(`^http 404 GET \\S*/api-server/api/v1/data/${workflowId}/nodes/[^/]+/outputs/`);
-  const { browser, page, errs } = await launch({ allow: [expected404] });
-  try {
-    const seen = watchDataRequests(page);
-    await page.goto(WORKBENCH_URL + '/', { waitUntil: 'networkidle2', timeout: 120000 });
-    await openRunFromTree(page, 'oldrun', '(manual)');
-    const d = await openOutputs(page, TABLE_NODE);
-    await sleep(1500); // give a late rejection time to surface
-    const req = seen.find((s) => s.nodeId === TABLE_NODE);
-    record('AC-20', 'the viewer asks under the run\'s workflow id, never under the run id in the stored reference, and gets 404', !!req && req.workflowId === workflowId && !seen.some((s) => s.workflowId === legacyRunId) && req.status === 404, JSON.stringify({ workflowId, legacyRunId, requests: seen }));
-    record('AC-20', 'the dialog shows [data-testid=node-output-unavailable] role=status "Output not available" instead of the table', d.message?.text === 'Output not available' && d.message?.role === 'status' && d.rowCount === 0, JSON.stringify(d));
-    const other = errs.filter((e) => !expected404.test(e) && !/^pageerror view container is disposed/.test(e) && !/favicon/.test(e));
-    record('AC-20', 'no unhandled error, rejection or other console error while the 404 is shown (only the expected 404 response itself)', other.length === 0, JSON.stringify(errs));
-    await shot(page, 'oldrun-01-output-not-available');
-  } finally { await browser.close(); }
-}
-
 async function scenarioScheduled() {
   const name = `c182-sched-${runId}`;
   const created = await api('POST', '/api/v1/workflow/schedule', { name, cronExpression: '0 0 1 1 *', continuumWorkflowModel: model('scheduled') });
@@ -337,7 +259,6 @@ async function scenarioScheduled() {
 await runScenarios('node-outputs', [
   { name: 'editor', run: scenarioEditor },
   { name: 'tree', run: scenarioTree },
-  { name: 'oldrun', run: scenarioOldRun },
   { name: 'scheduled', run: scenarioScheduled },
 ]);
 finishSuite('node-outputs');

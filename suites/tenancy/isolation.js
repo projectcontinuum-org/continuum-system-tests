@@ -35,7 +35,7 @@ export function setup() {
   const final = waitForTerminal(alice, workflowId, startedAt);
 
   // Node outputs are stored and addressed by the workflow id the start call returned
-  // ({remote}<workflowId>/<nodeId>/output.<port>.parquet); node and port come from the stored reference.
+  // ({remote}<workflowId>/<nodeId>/<executionFolder>/output.<port>.parquet); node and port come from the stored reference.
   const run = waitForRecord(alice, workflowId, (r) => outputsOf(r).length > 0, 45);
   const output = outputsOf(run)[0];
 

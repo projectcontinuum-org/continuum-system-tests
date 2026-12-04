@@ -12,7 +12,7 @@ import { cfg } from '../../lib/config.js';
 import { tenant, tenantIds } from '../../lib/tenant.js';
 import { FIXTURE_NODES, missingNodes } from '../../lib/capabilities.js';
 import { expectHidden, outputPath, startWorkflow, waitForTerminal } from '../../lib/workflows.js';
-import { flattenTree, isProblemJson, isTerminal, newRunId, outputsOf, safeJson, storedReferencesOf, storedUnder } from '../../lib/util.js';
+import { executionFolderOf, flattenTree, isProblemJson, isTerminal, newRunId, outputsOf, safeJson, storedReferenceEntriesOf, storedReferencesOf, storedUnder } from '../../lib/util.js';
 import {
   BUILTIN_TASK_QUEUE,
   LOOP_CATEGORY,
@@ -622,7 +622,8 @@ function runChecks(ctx) {
 
 /**
  * Every stored output of a finished loop run lies under `{remote}<workflowId>/` and is readable by that workflow id:
- * iterations and retried activity attempts write to the same key, and nothing goes under another id.
+ * every iteration and retried activity attempt writes into its own execution folder under that id, and nothing goes
+ * under another id.
  */
 function storedOutputChecks(ctx, run, what) {
   const record = run && run.record;
@@ -632,6 +633,8 @@ function storedOutputChecks(ctx, run, what) {
   check(record, {
     [`${what}: every stored output starts with {remote}<workflowId>/`]: () =>
       references.length > 0 && references.every((ref) => storedUnder(ref, workflowId)),
+    [`${what}: every stored output names an execution folder under its node`]: () =>
+      storedReferenceEntriesOf(record).length > 0 && storedReferenceEntriesOf(record).every((e) => !!executionFolderOf(e.reference, workflowId, e.nodeId)),
     [`${what}: every stored output is readable by the workflow id (200)`]: () =>
       outputs.length > 0 && outputs.every((o) => ctx.t.get(cfg.apiServer, outputPath(workflowId, o, 0, 1), { endpoint: 'loop_output' }).status === 200),
   });

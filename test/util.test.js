@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  executionFolderOf,
   flattenTree,
+  isExecutionFolderName,
   isProblemJson,
   isTerminal,
   latin1Bytes,
@@ -10,6 +12,7 @@ import {
   pageContent,
   parseStoredPath,
   randomHex,
+  storedReferenceEntriesOf,
   storedReferencesOf,
   storedUnder,
   rekeyNode,
@@ -64,15 +67,39 @@ test('safeJson returns undefined instead of throwing on a non-JSON body', () => 
 });
 
 test('parseStoredPath reads node and port from a stored output reference and returns no workflow or run id', () => {
-  assert.deepEqual(parseStoredPath('{remote}05063841-8adc/2/output.data.parquet'), {
+  const executionFolder = '20261203T142501123Z-6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b';
+  assert.deepEqual(parseStoredPath(`{remote}05063841-8adc/2/${executionFolder}/output.data.parquet`), {
     nodeId: '2',
     outputId: 'data',
   });
-  assert.deepEqual(parseStoredPath('{remote}r/6/output.high.parquet').outputId, 'high');
+  assert.deepEqual(parseStoredPath(`{remote}r/6/${executionFolder}/output.high.parquet`).outputId, 'high');
 });
 
 test('parseStoredPath accepts a scheduled run workflow id with colons as the first segment', () => {
-  assert.deepEqual(parseStoredPath('{remote}3f2a-2026-11-22T01:00:00Z/2/output.data.parquet'), { nodeId: '2', outputId: 'data' });
+  const executionFolder = '20261203T142501123Z-6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b';
+  assert.deepEqual(parseStoredPath(`{remote}3f2a-2026-11-22T01:00:00Z/2/${executionFolder}/output.data.parquet`), { nodeId: '2', outputId: 'data' });
+});
+
+test('parseStoredPath reads node and port from a reference that names the execution folder', () => {
+  // Given references in the current shape, with an execution folder between node id and file name
+  const executionFolder = '20261203T142501123Z-6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b';
+  // Then node and port are read, and neither the workflow id nor the execution folder is returned
+  assert.deepEqual(parseStoredPath(`{remote}05063841-8adc/2/${executionFolder}/output.data.parquet`), { nodeId: '2', outputId: 'data' });
+  // A scheduled run's workflow id contains colons; it is still only the first segment
+  assert.deepEqual(parseStoredPath(`{remote}3f2a-2026-11-22T01:00:00Z/2/${executionFolder}/output.high.parquet`), { nodeId: '2', outputId: 'high' });
+});
+
+test('parseStoredPath rejects a reference without the execution folder as malformed', () => {
+  // Only the current 4-segment shape is valid; the 3-segment shape an earlier build wrote is no longer recognised.
+  assert.equal(parseStoredPath('{remote}05063841-8adc/2/output.data.parquet'), undefined);
+  assert.equal(parseStoredPath('{remote}r/6/output.high.parquet'), undefined);
+  assert.equal(parseStoredPath('{remote}3f2a-2026-11-22T01:00:00Z/2/output.data.parquet'), undefined);
+});
+
+test('parseStoredPath rejects a reference with more segments than the current shape', () => {
+  // Five segments after {remote} is not the current shape
+  assert.equal(parseStoredPath('{remote}w/2/a/b/output.data.parquet'), undefined);
+  assert.equal(parseStoredPath('{remote}w/2//f/output.data.parquet'), undefined);
 });
 
 test('storedUnder is true only for a reference under {remote}<workflowId>/', () => {
@@ -101,17 +128,18 @@ test('storedReferencesOf lists every {remote} reference of a run record, includi
 });
 
 test('parseStoredPath rejects anything that is not a stored output reference', () => {
-  for (const v of [undefined, null, '', 'r/2/output.data.parquet', '{remote}r/2/input.data.parquet', '{remote}r/output.data.parquet', {}]) {
+  for (const v of [undefined, null, '', 'r/2/f/output.data.parquet', '{remote}r/2/f/input.data.parquet', '{remote}r/2/output.data.parquet', '{remote}r/output.data.parquet', {}]) {
     assert.equal(parseStoredPath(v), undefined, String(v));
   }
 });
 
 test('outputsOf lists every parsed output of a run record and skips junk', () => {
+  const f = '20261203T142501123Z-6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b';
   const record = {
     data: {
       nodeToOutputMap: {
-        2: { data: { data: '{remote}r1/2/output.data.parquet' } },
-        6: { high: { data: '{remote}r1/6/output.high.parquet' }, low: { data: '{remote}r1/6/output.low.parquet' } },
+        2: { data: { data: `{remote}r1/2/${f}/output.data.parquet` } },
+        6: { high: { data: `{remote}r1/6/${f}/output.high.parquet` }, low: { data: `{remote}r1/6/${f}/output.low.parquet` } },
         7: { data: { data: 'not-a-path' } },
       },
     },
@@ -162,4 +190,52 @@ test('latin1Bytes writes one byte per character, keeps NUL as a JSON escape and 
   assert.equal(bytes.includes(0xe9), true);
   assert.equal(bytes.includes(0x00), false);
   assert.throws(() => latin1Bytes({ x: '\u20ac' }), /U\+20AC has no ISO-8859-1 byte/);
+});
+
+test('isExecutionFolderName accepts <yyyyMMdd>T<HHmmssSSS>Z-<uuid v4> and nothing else', () => {
+  assert.equal(isExecutionFolderName('20261203T142501123Z-6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b'), true);
+  for (const bad of [
+    '', '.', '..', 'a/b',
+    '20261203T142501123Z-6F1C2A3B-4D5E-4F60-8A7B-9C0D1E2F3A4B', // upper-case uuid
+    '20261203T14:25:01.123Z-6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b', // colons
+    '20261203T142501123-6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b', // no Z
+    '20261203T142501123Z-6f1c2a3b-4d5e-1f60-8a7b-9c0d1e2f3a4b', // uuid v1
+    '20261203T142501123Z', // no uuid
+    undefined, 42,
+  ]) {
+    assert.equal(isExecutionFolderName(bad), false, String(bad));
+  }
+});
+
+test('executionFolderOf returns the folder of a reference in the current shape for that workflow and node', () => {
+  const folder = '20261203T142501123Z-6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b';
+  assert.equal(executionFolderOf(`{remote}wf-1/n1/${folder}/output.data.parquet`, 'wf-1', 'n1'), folder);
+  // A scheduled run's workflow id has colons
+  assert.equal(executionFolderOf(`{remote}s-2026-11-22T01:00:00Z/n1/${folder}/output.high.parquet`, 's-2026-11-22T01:00:00Z', 'n1'), folder);
+});
+
+test('executionFolderOf is undefined for a reference without the execution folder, another run or node, or a malformed folder', () => {
+  const folder = '20261203T142501123Z-6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b';
+  // A reference without the execution folder is not the current shape and gives no folder
+  assert.equal(executionFolderOf('{remote}wf-1/n1/output.data.parquet', 'wf-1', 'n1'), undefined);
+  assert.equal(executionFolderOf(`{remote}wf-10/n1/${folder}/output.data.parquet`, 'wf-1', 'n1'), undefined);
+  assert.equal(executionFolderOf(`{remote}wf-1/n2/${folder}/output.data.parquet`, 'wf-1', 'n1'), undefined);
+  assert.equal(executionFolderOf('{remote}wf-1/n1/not-a-folder/output.data.parquet', 'wf-1', 'n1'), undefined);
+  assert.equal(executionFolderOf(`{remote}wf-1/n1/${folder}/x/output.data.parquet`, 'wf-1', 'n1'), undefined);
+  assert.equal(executionFolderOf(`{remote}wf-1/n1/${folder}/input.data.parquet`, 'wf-1', 'n1'), undefined);
+  assert.equal(executionFolderOf(`wf-1/n1/${folder}/output.data.parquet`, 'wf-1', 'n1'), undefined);
+  assert.equal(executionFolderOf(undefined, 'wf-1', 'n1'), undefined);
+});
+
+test('storedReferenceEntriesOf lists node, port and reference of every {remote} reference', () => {
+  const record = {
+    data: {
+      nodeToOutputMap: {
+        a: { data: { data: '{remote}w/a/f/output.data.parquet' }, $variable: { data: { x: 1 } } },
+        b: { $error: { data: 'boom' } },
+      },
+    },
+  };
+  assert.deepEqual(storedReferenceEntriesOf(record), [{ nodeId: 'a', outputId: 'data', reference: '{remote}w/a/f/output.data.parquet' }]);
+  assert.deepEqual(storedReferenceEntriesOf(undefined), []);
 });
