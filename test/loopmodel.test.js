@@ -19,6 +19,7 @@ import {
   workflowNode,
   workflowOf,
 } from '../lib/loopmodel.js';
+import { WORKFLOW_SUPPORTED_VERSION_MAX } from '../lib/util.js';
 
 const fixture = {
   nodes: [
@@ -72,9 +73,10 @@ test('edge names its endpoints and has a unique id per endpoint pair', () => {
   assert.notEqual(e.id, edge('a', 'out', 'c', 'in').id);
 });
 
-test('workflowOf gives a 64-hex id and a systest-prefixed name', () => {
+test('workflowOf gives the newest supported format version, no workflow id and a systest-prefixed name', () => {
   const wf = workflowOf({ runId: 'r1', tenant: 'systest-r1-a', label: 'x', nodes: [] });
-  assert.match(wf.id, /^[0-9a-f]{64}$/);
+  assert.equal(wf.version, WORKFLOW_SUPPORTED_VERSION_MAX);
+  assert.equal(wf.id, undefined);
   assert.equal(wf.name, '/systest/r1/systest-r1-a/x.cwf');
   assert.deepEqual(wf.edges, []);
 });

@@ -15,9 +15,12 @@ import {
   storedReferenceEntriesOf,
   storedReferencesOf,
   storedUnder,
+  WORKFLOW_SUPPORTED_VERSION_MAX,
+  WORKFLOW_SUPPORTED_VERSION_MIN,
   rekeyNode,
   renameWorkflow,
   safeJson,
+  withRawVersion,
 } from '../lib/util.js';
 
 test('only final run statuses are terminal', () => {
@@ -42,13 +45,18 @@ test('newRunId is short, url-safe and different on every call', () => {
   assert.notEqual(a, b);
 });
 
-test('renameWorkflow gives a fresh id and a url-safe path name without touching the fixture', () => {
-  const fixture = { id: 'old', name: 'old.cwf', active: false, nodes: [{ id: '1' }], edges: [] };
+test('renameWorkflow gives the newest supported format version and a url-safe path name without touching the fixture', () => {
+  // Given a fixture workflow that already carries a version, and a copy renamed for one run and tenant.
+  const fixture = { version: 1, name: 'old.cwf', active: false, nodes: [{ id: '1' }], edges: [] };
   const copy = renameWorkflow(fixture, { runId: 'abc1', tenant: 'systest-abc1-a', n: 3 });
-  assert.match(copy.id, /^[0-9a-f]{64}$/);
+  // Then the copy has the current version, no workflow-level id, and the systest-prefixed name.
+  assert.equal(copy.version, WORKFLOW_SUPPORTED_VERSION_MAX);
+  assert.ok(copy.version >= WORKFLOW_SUPPORTED_VERSION_MIN);
+  assert.equal(copy.id, undefined);
   assert.equal(copy.name, '/systest/abc1/systest-abc1-a/wf-3.cwf');
   assert.doesNotThrow(() => new URL(`file://${copy.name}`));
-  assert.deepEqual(fixture, { id: 'old', name: 'old.cwf', active: false, nodes: [{ id: '1' }], edges: [] });
+  // And the fixture itself is untouched.
+  assert.deepEqual(fixture, { version: 1, name: 'old.cwf', active: false, nodes: [{ id: '1' }], edges: [] });
   copy.nodes[0].id = 'changed';
   assert.equal(fixture.nodes[0].id, '1');
 });
@@ -190,6 +198,29 @@ test('latin1Bytes writes one byte per character, keeps NUL as a JSON escape and 
   assert.equal(bytes.includes(0xe9), true);
   assert.equal(bytes.includes(0x00), false);
   assert.throws(() => latin1Bytes({ x: '\u20ac' }), /U\+20AC has no ISO-8859-1 byte/);
+});
+
+test('withRawVersion writes the version token exactly as given and changes nothing else', () => {
+  const model = { version: 1, name: '/systest/r/t/wf-1.cwf', nodes: [{ id: '2' }], edges: [] };
+  // The tokens JSON.stringify cannot write: 1.0 and 1e0 print as 1, and a string, boolean, null, array or object
+  // must reach the wire in the shape the server has to refuse.
+  for (const token of ['1.9', '1.0', '1e0', '"1"', 'true', 'null', '[]', '{}', '2147483648']) {
+    const text = withRawVersion(model, token);
+    assert.ok(text.includes(`"version":${token}`), `${token} is written as is: ${text}`);
+    // Putting a plain 1 back gives the original model, so only the version member differs.
+    assert.deepEqual(JSON.parse(text.replace(`"version":${token}`, '"version":1')), model, token);
+  }
+});
+
+test('withRawVersion adds the version member when the model has none and leaves its input untouched', () => {
+  const model = { name: 'n' };
+  assert.equal(withRawVersion(model, '1.0'), '{"name":"n","version":1.0}');
+  assert.equal('version' in model, false);
+});
+
+test('withRawVersion copies a token such as "$&" literally and refuses a model that holds its placeholder text', () => {
+  assert.equal(withRawVersion({ name: 'n' }, '"$&"'), '{"name":"n","version":"$&"}');
+  assert.throws(() => withRawVersion({ name: '__RAW_VERSION_TOKEN__' }, '1.0'), /must not contain/);
 });
 
 test('isExecutionFolderName accepts <yyyyMMdd>T<HHmmssSSS>Z-<uuid v4> and nothing else', () => {

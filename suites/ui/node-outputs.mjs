@@ -20,7 +20,7 @@
 //             (%3A) in the data path and rows show.
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
+import { WORKFLOW_SUPPORTED_VERSION_MAX } from '../../lib/util.js';
 import { API, WORKBENCH_URL, launch, record, shot, sleep, makeWorkspace, removeWorkspace, openWorkflow, openSideTab, runScenarios, finishSuite } from './lib.mjs';
 
 const runId = Date.now().toString(36);
@@ -28,7 +28,6 @@ const FIXTURE = path.resolve(path.dirname(new URL(import.meta.url).pathname), '.
 const fixture = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
 const TABLE_NODE = '2'; // CreateTable: 1000 rows, ids 1..1000
 const DATA_PATH = /\/api-server\/api\/v1\/data\/([^/]+)\/nodes\/([^/]+)\/outputs\/([^/?]+)\?(.*)$/;
-const randomHex = (n) => crypto.randomBytes(n / 2).toString('hex');
 const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 // ------------------------------------------------------------------------------------------------ platform (as `anonymous`)
@@ -38,7 +37,7 @@ async function api(method, p, body) {
   let json; try { json = JSON.parse(text); } catch { json = undefined; }
   return { status: r.status, json, text };
 }
-const model = (name) => ({ ...JSON.parse(JSON.stringify(fixture)), id: randomHex(64), name: `/systest/${runId}/${name}.cwf` });
+const model = (name) => ({ ...JSON.parse(JSON.stringify(fixture)), version: WORKFLOW_SUPPORTED_VERSION_MAX, name: `/systest/${runId}/${name}.cwf` });
 async function startRun(name) {
   const r = await api('POST', '/api/v1/workflow', model(name));
   if (r.status !== 200 || !r.json?.workflowId) throw new Error(`start ${name}: ${r.status} ${r.text.slice(0, 200)}`);

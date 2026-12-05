@@ -1,0 +1,59 @@
+# Adds a container with every tool the full system test suite needs (k6, Node, Puppeteer + Chromium, docker + compose,
+# aws CLI, make, jq, curl). Use together with the main file and the cluster-manager overlay (the Makefile targets
+# `make full-docker` and `make shell-docker` do this):
+#   SYSTEM_TESTS_DIR=$PWD docker compose -f docker/docker-compose.yml -f docker/docker-compose.cluster-manager.yml \
+#     -f docker/docker-compose.system-tests.yml --env-file docker/.env run --rm system-tests
+#
+# It is a separate file so docker-compose.yml stays a copy of the template repo's compose file.
+#
+# - `run` starts the stack services the suites need (including the workbench and nginx) and waits until they are healthy.
+# - The repository is mounted at the SAME absolute path as on the host (SYSTEM_TESTS_DIR): the docker CLI inside talks to
+#   the host daemon through the socket, so relative bind mounts of the compose files (and the UI suites' temporary
+#   workflows in docker/example-workflows) must resolve to real host paths.
+# - The entrypoint forwards 127.0.0.1:8080/8082/8083/3002/31884/39000 to the stack, so the default URLs and guards work.
+# - The default command is `./scripts/full.sh`; pass another one, for example `make smoke` or `bash`.
+services:
+  system-tests:
+    build:
+      context: ./system-tests
+    image: continuum-system-tests-runner:local
+    working_dir: ${SYSTEM_TESTS_DIR:?set SYSTEM_TESTS_DIR to the absolute path of continuum-system-tests (the Makefile does)}
+    volumes:
+      - ${SYSTEM_TESTS_DIR}:${SYSTEM_TESTS_DIR}
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      # The local MinIO of the stack, for the aws CLI (README, "node-run-folders").
+      AWS_ACCESS_KEY_ID: minioadmin
+      AWS_SECRET_ACCESS_KEY: minioadmin
+      AWS_DEFAULT_REGION: us-east-1
+      # Pass-through of the knobs of scripts/full.sh and run.sh; unset ones keep the suites' defaults.
+      ALLOW_LOAD: ${ALLOW_LOAD:-false}
+      ONLY: ${ONLY:-}
+      SKIP_SUITES: ${SKIP_SUITES:-}
+      LOAD_PROFILES: ${LOAD_PROFILES:-throughput stress spike soak}
+      CONTINUUM_PLATFORM_VERSION: ${CONTINUUM_PLATFORM_VERSION:-0.0.23}
+    depends_on:
+      continuum-api-server:
+        condition: service_healthy
+      continuum-orchestration-service:
+        condition: service_started
+      continuum-message-bridge:
+        condition: service_started
+      continuum-credentials-server:
+        condition: service_healthy
+      continuum-feature-base:
+        condition: service_started
+      continuum-cluster-manager:
+        condition: service_healthy
+      continuum-workbench:
+        condition: service_started
+      nginx:
+        condition: service_healthy
+      minio:
+        condition: service_started
+      mosquitto:
+        condition: service_healthy
+      schema-registry:
+        condition: service_started
+    networks:
+      - temporal-network

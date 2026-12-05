@@ -8,6 +8,7 @@
 //   (no ONLY = all of them, in that order; an unknown name exits 1).
 import fs from 'node:fs';
 import path from 'node:path';
+import { WORKFLOW_SUPPORTED_VERSION_MAX } from '../../lib/util.js';
 import { drag, API, flags, launch, record, shot, sleep, makeWorkspace, removeWorkspace, openWorkflow, canvasNodes, zoomOut, dblclick, setTheme, runScenarios, finishSuite, widenLoop, FULL_HEADER_LOOP_WIDTH } from './lib.mjs';
 
 const runId = Date.now().toString(36);
@@ -32,7 +33,7 @@ function build(condition, extra = {}) {
   seed.data.properties = { jsonArrayString: '[{"id":1,"value":10},{"id":2,"value":20},{"id":3,"value":30}]' };
   const m = clone(splitTpl); m.id = 'm1'; m.parentId = 'L'; m.extent = undefined; m.position = { x: 120, y: 100 };
   m.data.properties = { column: 'value', threshold: 15 };
-  return { id: 'wf-' + runId, name: 'x.cwf', active: false, nodes: [loop, seed, m], edges: [{ type: 'BaseEdge', source: 'seed', sourceHandle: 'data', target: 'm1', targetHandle: 'data', id: 'reactflow__edge-seeddata-m1data' }] };
+  return { version: WORKFLOW_SUPPORTED_VERSION_MAX, name: 'x.cwf', active: false, nodes: [loop, seed, m], edges: [{ type: 'BaseEdge', source: 'seed', sourceHandle: 'data', target: 'm1', targetHandle: 'data', id: 'reactflow__edge-seeddata-m1data' }] };
 }
 const write = (name, wf) => { fs.writeFileSync(path.join(ws, name), JSON.stringify(wf)); return path.join(ws, name); };
 const tids = (page) => page.evaluate(() => [...document.querySelectorAll('[data-testid]')].map((e) => e.dataset.testid).filter((t) => /loop-condition/.test(t)));
@@ -391,21 +392,21 @@ const mkTable = (id, pos, parent) => { const m = clone(tableTpl); m.id = id; m.p
 const edge = (a, ah, b, bh) => ({ type: 'BaseEdge', source: a, sourceHandle: ah, target: b, targetHandle: bh, id: `reactflow__edge-${a}${ah}-${b}${bh}` });
 /** seed -> [L: m1 -> m2 -> m3] -> after */
 const buildRich = (collapsed) => ({
-  id: 'wf-rich-' + runId, name: 'x.cwf', active: false,
+  version: WORKFLOW_SUPPORTED_VERSION_MAX, name: 'x.cwf', active: false,
   nodes: [mkLoop('L', { x: 400, y: 80 }, 1100, 330, { title: 'Fetch until done', condition: 'vars["hasMore"] == true', maxIterations: 50 }, null, collapsed),
     mkTable('seed', { x: 40, y: 180 }), mkSplit('m1', { x: 40, y: 110 }, 'L'), mkSplit('m2', { x: 380, y: 110 }, 'L'), mkSplit('m3', { x: 720, y: 110 }, 'L'), mkSplit('after', { x: 1620, y: 180 })],
   edges: [edge('seed', 'data', 'm1', 'data'), edge('m1', 'high', 'm2', 'data'), edge('m2', 'high', 'm3', 'data'), edge('m3', 'high', 'after', 'data')],
 });
 /** nested: N1[ pick, N2[ u -> c ] ] ; pick -> u crosses the inner boundary */
 const buildNested = () => ({
-  id: 'wf-nest-' + runId, name: 'x.cwf', active: false,
+  version: WORKFLOW_SUPPORTED_VERSION_MAX, name: 'x.cwf', active: false,
   nodes: [mkLoop('N1', { x: 60, y: 40 }, 1500, 520, { title: 'Per region', condition: 'vars["regionsLeft"] > 0', maxIterations: 20 }, null),
     mkLoop('N2', { x: 520, y: 140 }, 900, 330, { title: 'Retry upload', condition: 'vars["ok"] == false', maxIterations: 5 }, 'N1'),
     mkTable('pick', { x: 40, y: 200 }, 'N1'), mkSplit('u', { x: 40, y: 110 }, 'N2'), mkSplit('c', { x: 450, y: 110 }, 'N2')],
   edges: [edge('pick', 'data', 'u', 'data'), edge('u', 'high', 'c', 'data')],
 });
 const buildTripleNested = () => ({
-  id: 'wf-nest3-' + runId, name: 'x.cwf', active: false,
+  version: WORKFLOW_SUPPORTED_VERSION_MAX, name: 'x.cwf', active: false,
   nodes: [
     mkLoop('N1', { x: 60, y: 40 }, 1500, 1000, { title: 'Outer loop', condition: 'vars["outer"] == true', maxIterations: 20 }, null),
     mkLoop('N2', { x: 140, y: 120 }, 1200, 760, { title: 'Middle loop', condition: 'vars["middle"] == true', maxIterations: 10 }, 'N1'),
@@ -420,7 +421,7 @@ const buildStatusContrast = () => {
   // CreateTableNodeModel + "seed" -> createTableNode_seed; ConditionalSplitterNodeModel + "m1" -> conditionalSplitterNode_m1.
   const condition = `vars["conditionalSplitterNode_m1.endTimestamp"] < vars["createTableNode_seed.startTimestamp"] + ${STATUS_CONTRAST_THRESHOLD_MS}`;
   const workflow = {
-    id: 'wf-status-contrast-' + runId, name: 'status-contrast.cwf', active: false,
+    version: WORKFLOW_SUPPORTED_VERSION_MAX, name: 'status-contrast.cwf', active: false,
     nodes: [
       mkLoop('outer', { x: 400, y: 80 }, 1450, 760, {
         title: 'Outer status contrast', condition, maxIterations: 300, onLimit: 'fail', check: 'after',

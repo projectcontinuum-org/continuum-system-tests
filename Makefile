@@ -1,4 +1,4 @@
-.PHONY: up full test-workflows ui ui-node-outputs pull down logs ps smoke tenancy api registry-ttl cluster-manager up-cluster-manager down-cluster-manager load noisy test check
+.PHONY: up full full-docker shell-docker build-docker test-workflows ui ui-node-outputs pull down logs ps smoke tenancy api registry-ttl cluster-manager up-cluster-manager down-cluster-manager load noisy test check
 
 # Use the `docker compose` plugin when present, otherwise the standalone `docker-compose` binary (for example a
 # Homebrew install where the plugin directory is not registered in ~/.docker/config.json).
@@ -109,6 +109,21 @@ ui-node-outputs:
 # nginx up first. ONLY=api/loops,ui/loops or SKIP_SUITES=registry-ttl select suites (see the header of scripts/full.sh). Takes well over an hour.
 full:
 	./scripts/full.sh
+
+# The same full run inside a container that has every tool (k6, node, puppeteer + chromium, docker + compose, aws, jq, make): only
+# docker is needed on the host. It starts the stack services (with the workbench, nginx and the cluster-manager) itself and mounts the repo
+# at the same absolute path, because the container drives the host's docker daemon. Same env as `make full` (ONLY, SKIP_SUITES, ALLOW_LOAD,
+# LOAD_PROFILES). `make shell-docker` opens a shell in it; `make shell-docker CMD="make smoke"` runs one command.
+TOOLS_COMPOSE = SYSTEM_TESTS_DIR=$(CURDIR) $(COMPOSE_BIN) -f docker/docker-compose.yml -f docker/docker-compose.cluster-manager.yml \
+	-f docker/docker-compose.system-tests.yml --env-file docker/.env
+build-docker:
+	$(TOOLS_COMPOSE) build system-tests
+
+full-docker: test-workflows
+	$(TOOLS_COMPOSE) run --rm system-tests ./scripts/full.sh
+
+shell-docker: test-workflows
+	$(TOOLS_COMPOSE) run --rm system-tests $(or $(CMD),bash)
 
 # Pure-JS unit tests for lib/ and suites/ui/ helpers, and a syntax check of every k6 script and browser suite. Needs only node, not k6 or Docker.
 test:
