@@ -265,6 +265,19 @@ function settingsChecks(ctx) {
   });
 }
 
+/** A normal three-iteration run with deliberately false client-supplied runtime values on loop `L`. */
+function forgedRuntimeWorkflow(ctx) {
+  const model = chain(ctx, {
+    condition: `vars["${SPLIT_STATUS}"] == "SUCCESS"`,
+    maxIterations: 3,
+    onLimit: 'stop-with-warning',
+  });
+  const loopData = model.nodes.find((node) => node.id === 'L').data;
+  loopData.iterationCount = 777;
+  loopData.maxIterations = 777;
+  return model;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Loop structure: no edges to a loop, no path that leaves a loop and comes back
 
@@ -491,8 +504,8 @@ function scheduleChecks(ctx) {
 // Live loop runs
 
 /**
- * The two watched runs (progress and iteration messages are sampled while they run) are started and followed one at a
- * time; every other run is started at once and followed afterwards.
+ * The watched runs (progress, structured loop snapshots and human-readable messages are sampled while they run) are
+ * started and followed one at a time; every other run is started at once and followed afterwards.
  */
 function runChecks(ctx) {
   const { t } = ctx;
@@ -500,12 +513,13 @@ function runChecks(ctx) {
   const watched = [
     { name: 'limit 3 with stop-with-warning', watch: true, model: chain(ctx, { condition: `vars["${SPLIT_STATUS}"] == "SUCCESS"`, maxIterations: 3, onLimit: 'stop-with-warning' }) },
     { name: 'nested loops', watch: true, model: nestedWorkflow(ctx) },
+    { name: 'forged runtime fields', watch: true, model: forgedRuntimeWorkflow(ctx) },
   ];
   const runs = [];
   for (const w of watched) {
     const run = { ...w, ...start(ctx, w.name, w.model) };
     runs.push(run);
-    done[run.name] = run.workflowId ? follow(t, run) : { record: undefined, observed: { progress: [], messages: [] } };
+    done[run.name] = run.workflowId ? follow(t, run) : { record: undefined, observed: emptyObservations() };
   }
   const cases = [
     { name: 'condition false after iteration 1', loop: { condition: `vars["${SPLIT_STATUS}"] != "SUCCESS"` } },
@@ -524,18 +538,22 @@ function runChecks(ctx) {
   batch.push({ name: 'member fails', ...start(ctx, 'member fails', failingMemberWorkflow(ctx)) });
   for (const run of batch) {
     runs.push(run);
-    done[run.name] = run.workflowId ? follow(t, run) : { record: undefined, observed: { progress: [], messages: [] } };
+    done[run.name] = run.workflowId ? follow(t, run) : { record: undefined, observed: emptyObservations() };
   }
   const rec = (name) => done[name].record;
   const state = (name, node) => nodeState(rec(name), node);
 
   // A loop that stops normally
   check(rec('condition false after iteration 1'), {
-    'a loop whose condition turns false ends SUCCESS "Finished after 1 iterations"': () =>
-      state('condition false after iteration 1', 'L').status === 'SUCCESS' && state('condition false after iteration 1', 'L').message === 'Finished after 1 iterations',
+    'a loop whose condition turns false ends SUCCESS "Finished after 1 iteration"': () =>
+      state('condition false after iteration 1', 'L').status === 'SUCCESS' && state('condition false after iteration 1', 'L').message === 'Finished after 1 iteration',
     'the members ran and the node after the loop ran': () =>
       ['score', 'split', 'after'].every((n) => state('condition false after iteration 1', n).status === 'SUCCESS'),
     'a loop run that succeeds is FINISHED': (r) => !!r && r.status === 'FINISHED',
+  });
+  check(rec('condition false after iteration 1'), {
+    'a completed one-iteration loop stores iterationCount 1 and effective maxIterations 50': (r) =>
+      hasRuntimeCounts(r, 'L', 1, 50),
   });
 
   const limitWarn = rec('limit 3 with stop-with-warning');
@@ -549,12 +567,19 @@ function runChecks(ctx) {
     "the finished loop stores the variables carried into its last iteration as its display $variable": () => carried[SPLIT_STATUS] === 'SUCCESS',
     'run progress was sampled while the loop ran, never decreased and ended at 100': (r) =>
       watchedRun.progress.some((p) => p < 100) && isNonDecreasing(watchedRun.progress) && !!r && r.progressPercentage === 100,
+    'active loop snapshots have a one-based count and effective maxIterations 3': () =>
+      hasActiveRuntimeCounts(watchedRun, 'L', 3),
     'while the loop iterates it shows "Iteration k of 3"': () => watchedRun.messages.some((m) => /^L:Iteration [123] of 3$/.test(m)),
     'the run snapshot keeps the loop type and the members parentId': (r) =>
       (snapshotNode(r, 'L') || {}).type === 'Loop' && (snapshotNode(r, 'score') || {}).parentId === 'L' && (snapshotNode(r, 'split') || {}).parentId === 'L',
   });
 
+  check(limitWarn, {
+    'a limit-completed loop stores its last entered iterationCount 3 and effective maxIterations 3': (r) =>
+      hasRuntimeCounts(r, 'L', 3, 3),
+  });
   storedOutputChecks(ctx, done['limit 3 with stop-with-warning'], 'a loop run that iterated 3 times');
+  storedRunRuntimeChecks(ctx, 'completed loop snapshot', done['limit 3 with stop-with-warning'], 'L', 3, 3);
 
   failedLoop(rec, 'limit 2 with fail', "Loop 'L' reached its limit of 2 iterations and the condition still holds.", 'the limit with fail');
 
@@ -564,6 +589,8 @@ function runChecks(ctx) {
     'check before with a false condition: members and the consumer after the loop are SKIPPED': () =>
       ['score', 'split', 'after'].every((n) => state('check before, false at the start', n).status === 'SKIPPED'),
     'check before with a false condition: the run is FINISHED': (r) => !!r && r.status === 'FINISHED',
+    'check before with no entered iteration stores iterationCount 0 and effective maxIterations 50': (r) =>
+      hasRuntimeCounts(r, 'L', 0, 50),
   });
 
   // CEL semantics at run time
@@ -574,7 +601,7 @@ function runChecks(ctx) {
   });
   check(rec('string == int is false'), {
     'a string compared == with an int is false, so the loop ends after iteration 1': () =>
-      state('string == int is false', 'L').status === 'SUCCESS' && state('string == int is false', 'L').message === 'Finished after 1 iterations',
+      state('string == int is false', 'L').status === 'SUCCESS' && state('string == int is false', 'L').message === 'Finished after 1 iteration',
   });
   failedLoop(rec, 'string > int is an evaluation error', "Loop 'L': the condition check in iteration 1 failed with EVALUATION_ERROR", 'a string > int comparison');
   check(rec('int variable against a double literal'), {
@@ -598,6 +625,10 @@ function runChecks(ctx) {
 
   // A failing member stops the loop
   failedLoop(rec, 'member fails', "Loop 'L' stopped in iteration 1: node 'bad' failed.", 'a failing member');
+  check(rec('member fails'), {
+    'a loop failing in iteration 1 stores iterationCount 1 and effective maxIterations 3': (r) =>
+      hasRuntimeCounts(r, 'L', 1, 3),
+  });
 
   // Nested loops
   const nested = done['nested loops'];
@@ -609,7 +640,24 @@ function runChecks(ctx) {
     'nested loops: while iterating, a loop shows "Iteration k of max"': () => nested.observed.messages.some((m) => /^[OI]:Iteration \d+ of [23]$/.test(m)),
     'nested loops: run progress was sampled while running and never decreased': () =>
       nested.observed.progress.some((p) => p < 100) && isNonDecreasing(nested.observed.progress),
+    'nested loops: active snapshots show the effective limits for both loops': () =>
+      hasActiveRuntimeCounts(nested.observed, 'O', 2) && hasActiveRuntimeCounts(nested.observed, 'I', 3),
+    'nested loops: after inner iteration 3, the next outer pass restarts the inner count at 1': () =>
+      hasNestedReentryReset(nested.observed, 'I', 3),
+    'nested loops: terminal snapshots retain the latest outer and inner counts': () =>
+      hasRuntimeCounts(nested.record, 'O', 2, 2) && hasRuntimeCounts(nested.record, 'I', 3, 3),
   });
+  storedRunRuntimeChecks(ctx, 'nested loop snapshot', nested, 'I', 3, 3);
+
+  const forged = done['forged runtime fields'];
+  check(forged.record, {
+    'forged request values are replaced by backend iterationCount 3 and effective maxIterations 3': (r) =>
+      hasRuntimeCounts(r, 'L', 3, 3),
+    'forged request values never appear in active snapshots': () =>
+      hasActiveRuntimeCounts(forged.observed, 'L', 3) &&
+      activeLoopSnapshots(forged.observed, 'L').every((sample) => sample.iterationCount !== 777 && sample.maxIterations !== 777),
+  });
+  storedRunRuntimeChecks(ctx, 'forged-value loop snapshot', forged, 'L', 3, 3);
 
   // A loop run belongs to its owner
   const anyRun = runs.find((r) => r.workflowId);
@@ -648,10 +696,67 @@ function start(ctx, name, model) {
   return { workflowId, startedAt };
 }
 
-/** Polls a run record until it is terminal; when `watch` is set, records the progress and loop messages it saw. */
+/** Returns the same observation shape used when a watched workflow fails to start. */
+function emptyObservations() {
+  return { progress: [], messages: [], loopSnapshots: [] };
+}
+
+/** Runtime fields on one node in the stored workflow snapshot. */
+function runtimeCounts(record, loopId) {
+  const data = (snapshotNode(record, loopId) || {}).data || {};
+  return { iterationCount: data.iterationCount, maxIterations: data.maxIterations, status: data.status };
+}
+
+/** True only when both structured runtime values are numeric and equal the expected values. */
+function hasRuntimeCounts(record, loopId, iterationCount, maxIterations) {
+  const counts = runtimeCounts(record, loopId);
+  return Number.isInteger(counts.iterationCount) && Number.isInteger(counts.maxIterations) &&
+    counts.iterationCount === iterationCount && counts.maxIterations === maxIterations;
+}
+
+/** Active observations are run snapshots read through GET, not values reconstructed from progress messages. */
+function activeLoopSnapshots(observed, loopId) {
+  return (observed.loopSnapshots || []).filter((sample) => sample.loopId === loopId && sample.status === 'BUSY');
+}
+
+/** Every observed BUSY snapshot has a one-based count within the validated effective maximum. */
+function hasActiveRuntimeCounts(observed, loopId, maxIterations) {
+  const active = activeLoopSnapshots(observed, loopId);
+  return active.length > 0 && active.every((sample) =>
+    Number.isInteger(sample.iterationCount) && sample.iterationCount >= 1 &&
+    sample.iterationCount <= maxIterations && sample.maxIterations === maxIterations);
+}
+
+/** The inner loop's active count returns to one after its prior execution reached the configured maximum. */
+function hasNestedReentryReset(observed, loopId, maxIterations) {
+  const active = activeLoopSnapshots(observed, loopId);
+  const completedFirstExecution = active.findIndex((sample) => sample.iterationCount === maxIterations);
+  return completedFirstExecution >= 0 &&
+    active.slice(completedFirstExecution + 1).some((sample) => sample.iterationCount === 1 && sample.maxIterations === maxIterations);
+}
+
+/** Owner read succeeds with the structured snapshot and the other tenant receives 404 for this same run. */
+function storedRunRuntimeChecks(ctx, name, run, loopId, iterationCount, maxIterations) {
+  const workflowId = run && run.record && run.record.workflowId;
+  if (!workflowId) {
+    check(run && run.record, { [`${name}: workflow id is available for owner and isolation reads`]: (r) => !!r });
+    return;
+  }
+  const path = `/api/v1/workflow-runs/${encodeURIComponent(workflowId)}`;
+  const ownerResponse = ctx.t.get(cfg.apiServer, path, { endpoint: 'loop_snapshot_get' });
+  const ownerRecord = ownerResponse.status === 200 ? safeJson(ownerResponse.body) : undefined;
+  check(ownerResponse, { [`${name}: owner can read the stored run snapshot (200)`]: (r) => r.status === 200 });
+  check(ownerRecord, {
+    [`${name}: GET run snapshot contains iterationCount ${iterationCount} and maxIterations ${maxIterations}`]: (r) =>
+      hasRuntimeCounts(r, loopId, iterationCount, maxIterations),
+  });
+  expectHidden(ctx.o.get(cfg.apiServer, path, { endpoint: 'loop_snapshot_other_tenant' }), name, ctx.d.other);
+}
+
+/** Polls a run record until terminal; watched runs retain structured loop snapshots and human-readable observations. */
 function follow(t, run, timeoutSec = cfg.workflowTimeoutSec) {
   const deadline = Date.now() + timeoutSec * 1000;
-  const observed = { progress: [], messages: [] };
+  const observed = emptyObservations();
   let record;
   while (Date.now() < deadline) {
     const res = t.get(cfg.apiServer, `/api/v1/workflow-runs/${encodeURIComponent(run.workflowId)}`, { endpoint: 'loop_run_get' });
@@ -659,7 +764,17 @@ function follow(t, run, timeoutSec = cfg.workflowTimeoutSec) {
     if (record && run.watch) {
       observed.progress.push(record.progressPercentage || 0);
       for (const loopId of ['L', 'O', 'I']) {
-        const message = nodeState(record, loopId).message;
+        const node = snapshotNode(record, loopId);
+        const data = (node && node.data) || {};
+        if (node) {
+          observed.loopSnapshots.push({
+            loopId,
+            status: data.status,
+            iterationCount: data.iterationCount,
+            maxIterations: data.maxIterations,
+          });
+        }
+        const message = data.nodeProgress && data.nodeProgress.message;
         if (message && observed.messages.indexOf(`${loopId}:${message}`) < 0) {
           observed.messages.push(`${loopId}:${message}`);
         }
@@ -670,6 +785,14 @@ function follow(t, run, timeoutSec = cfg.workflowTimeoutSec) {
       sleep(1);
       const last = t.get(cfg.apiServer, `/api/v1/workflow-runs/${encodeURIComponent(run.workflowId)}`);
       record = last.status === 200 ? safeJson(last.body) : record;
+      if (record && run.watch) {
+        for (const loopId of ['L', 'O', 'I']) {
+          const counts = runtimeCounts(record, loopId);
+          if (snapshotNode(record, loopId)) {
+            observed.loopSnapshots.push({ loopId, ...counts });
+          }
+        }
+      }
       break;
     }
     sleep(run.watch ? 0.2 : 1);
@@ -748,7 +871,7 @@ function runAll(ctx, models, watched = [], timeoutSec = cfg.workflowTimeoutSec) 
   const started = Object.entries(models).map(([name, model]) => ({ name, watch: watched.includes(name), ...start(ctx, name, model) }));
   const done = {};
   for (const run of started) {
-    done[run.name] = run.workflowId ? follow(ctx.t, run, timeoutSec) : { record: undefined, observed: { progress: [], messages: [] } };
+    done[run.name] = run.workflowId ? follow(ctx.t, run, timeoutSec) : { record: undefined, observed: emptyObservations() };
   }
   return done;
 }
@@ -793,7 +916,7 @@ function multiIterationChecks(ctx) {
     'the three-iteration loop shows as $variable the set carried into iteration 3 (m1 from iteration 1, then m2 from iteration 2)': () =>
       typeof display[startOf('m1')] === 'number' && typeof display[startOf('m2')] === 'number' && display[startOf('m1')] < display[startOf('m2')],
     'the node after the loop inherits the last iteration\'s carried variables (the observer loop reads m1 < m2 < score and stops after 1 iteration)': () =>
-      state(threeRun, 'V').status === 'SUCCESS' && state(threeRun, 'V').message === 'Finished after 1 iterations' && state(threeRun, 'obs').status === 'SUCCESS',
+      state(threeRun, 'V').status === 'SUCCESS' && state(threeRun, 'V').message === 'Finished after 1 iteration' && state(threeRun, 'obs').status === 'SUCCESS',
   });
 
   const beforeRun = 'check before, true for two iterations';
@@ -804,6 +927,11 @@ function multiIterationChecks(ctx) {
   });
 
   failedLoop(rec, 'member fails in iteration 2', "Loop 'L' stopped in iteration 2: node 'I2' failed.", 'a member failing in iteration 2');
+  check(rec('member fails in iteration 2'), {
+    'a member failure in iteration 2 stores iterationCount 2 and effective maxIterations 5': (r) =>
+      hasRuntimeCounts(r, 'L', 2, 5),
+  });
+  storedRunRuntimeChecks(ctx, 'failed iteration snapshot', done['member fails in iteration 2'], 'L', 2, 5);
   check(rec('member fails in iteration 2'), {
     'a member failing in iteration 2: the nested loop holding it is FAILED naming the node': () =>
       state('member fails in iteration 2', 'I2').status === 'FAILED' && errorText(rec('member fails in iteration 2'), 'I2').indexOf("Loop 'I2' stopped in iteration 1: node 'bad' failed.") === 0,
@@ -830,7 +958,7 @@ function multiIterationChecks(ctx) {
   const clashRun = 'later member wins a name clash';
   check(rec(clashRun), {
     'on a carried name clash the member later in run order wins (the condition reads its value: loop ends after 1 iteration)': () =>
-      state(clashRun, 'L').status === 'SUCCESS' && state(clashRun, 'L').message === 'Finished after 1 iterations',
+      state(clashRun, 'L').status === 'SUCCESS' && state(clashRun, 'L').message === 'Finished after 1 iteration',
   });
 }
 
@@ -873,7 +1001,12 @@ function nothingToRunChecks(ctx) {
       state(emptyRun, 'EO').status === 'WARNING' && state(emptyRun, 'EO').message === noIteration && state(emptyRun, 'EI').status === 'SKIPPED',
     'next to empty loops the other nodes run and the run is FINISHED within 30 s': (r) =>
       state(emptyRun, 'after').status === 'SUCCESS' && !!r && r.status === 'FINISHED' && recordSpanMs(r) < 30000,
+    'an empty loop that entered no iteration stores iterationCount 0 and effective maxIterations 10,000': (r) =>
+      hasRuntimeCounts(r, 'E', 0, 10000),
+    'an empty outer loop that entered no iteration stores iterationCount 0 and effective maxIterations 10,000': (r) =>
+      hasRuntimeCounts(r, 'EO', 0, 10000),
   });
+  storedRunRuntimeChecks(ctx, 'no-iteration loop snapshot', done[emptyRun], 'E', 0, 10000);
 
   const unconnectedRun = 'loop around an unconnected node at 10,000';
   check(rec(unconnectedRun), {
