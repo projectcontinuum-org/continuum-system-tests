@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { WORKFLOW_SUPPORTED_VERSION_MAX } from '../../lib/util.js';
-import { drag, API, WORKBENCH_URL, flags, launch, record, shot, sleep, makeWorkspace, removeWorkspace, openWorkflow, openSideTab, canvasNodes, zoomOut, dblclick, setTheme, runScenarios, finishSuite, widenLoop, FULL_HEADER_LOOP_WIDTH } from './lib.mjs';
+import { drag, API, WORKBENCH_URL, MANUAL_GROUP_LABEL, flags, launch, record, shot, sleep, makeWorkspace, removeWorkspace, openWorkflow, openSideTab, canvasNodes, zoomOut, dblclick, setTheme, runScenarios, finishSuite, widenLoop, FULL_HEADER_LOOP_WIDTH, expandRunFolder } from './lib.mjs';
 
 const runId = Date.now().toString(36);
 const ws = makeWorkspace(runId);
@@ -370,10 +370,6 @@ async function runAndView(name, wf, shotName) {
   } finally { await browser.close(); }
 }
 
-const visibleRunRows = (page) => page.evaluate(() => [...document.querySelectorAll('.theia-TreeNode')]
-  .filter((element) => element.getBoundingClientRect().width > 0)
-  .map((element) => element.innerText.replace(/\s+/g, ' ').trim()));
-
 async function clickRunTreeRow(page, caption, double = false) {
   await page.waitForFunction((text) => [...document.querySelectorAll('.theia-TreeNode')]
     .some((element) => element.getBoundingClientRect().width > 0
@@ -386,24 +382,7 @@ async function clickRunTreeRow(page, caption, double = false) {
   await sleep(1200);
 }
 
-async function expandTestRunFolder(page) {
-  const segments = ['systest', runId];
-  let expanded = 0;
-  while (expanded < segments.length) {
-    const rows = await visibleRunRows(page);
-    let matched = false;
-    for (let end = segments.length; end > expanded; end--) {
-      const caption = segments.slice(expanded, end).join('/');
-      if (rows.includes(caption)) {
-        await clickRunTreeRow(page, caption);
-        expanded = end;
-        matched = true;
-        break;
-      }
-    }
-    if (!matched) throw new Error(`Workflow Runs tree has no folder for ${segments.slice(expanded).join('/')}: ${JSON.stringify(rows)}`);
-  }
-}
+const expandTestRunFolder = (page) => expandRunFolder(page, runId);
 
 async function openStoredLoopRun(page, workflowName) {
   await page.goto(WORKBENCH_URL + '/', { waitUntil: 'networkidle2', timeout: 120000 });
@@ -415,7 +394,7 @@ async function openStoredLoopRun(page, workflowName) {
   await sleep(1500);
   await expandTestRunFolder(page);
   await clickRunTreeRow(page, workflowName);
-  await clickRunTreeRow(page, '(manual)');
+  await clickRunTreeRow(page, MANUAL_GROUP_LABEL);
   const runRow = await page.waitForFunction(() => [...document.querySelectorAll('.theia-TreeNode')]
     .filter((element) => element.getBoundingClientRect().width > 0)
     .map((element) => element.innerText.replace(/\s+/g, ' ').trim()).find((text) => /\d{1,2}:\d{2}:\d{2}/.test(text)), { timeout: 20000 });
@@ -476,7 +455,8 @@ async function scenarioRunView() {
   const storedRun = await startStoredLoopRun(w40, storedWorkflowName);
   const storedLoopData = storedRun.loopData;
   record('AC-6', 'stored run snapshot: loop has structured iterationCount=40 and maxIterations=40', storedLoopData?.iterationCount === 40 && storedLoopData?.maxIterations === 40, JSON.stringify({ iterationCount: storedLoopData?.iterationCount, maxIterations: storedLoopData?.maxIterations }));
-  const { browser: storedBrowser, page: storedPage, errs: storedErrors } = await launch();
+  // The Runs tree renders only the rows in view and a stack that ran the suites before has many folders: use a tall viewport.
+  const { browser: storedBrowser, page: storedPage, errs: storedErrors } = await launch({ height: 2000 });
   errs.push(...storedErrors);
   try {
     await openStoredLoopRun(storedPage, storedWorkflowName);
