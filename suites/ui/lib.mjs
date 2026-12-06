@@ -332,16 +332,31 @@ export async function clickRow(page, caption, { double = false } = {}) {
 /** Run rows are labelled with a locale date and time, e.g. "1 Dec 2026, 22:08:00" or "Dec 1, 2026, 10:08:00 PM". */
 export const RUN_ROW = /\d{1,2}:\d{2}:\d{2}/;
 
+/**
+ * A fresh browser profile opens the workbench's default workspace with Theia's workspace-trust dialog, a modal that swallows every
+ * click until it is answered. Click "Yes, I trust the authors" when it shows up (it appears a moment after the shell); nothing
+ * happens when there is no dialog.
+ */
+export async function trustWorkspace(page) {
+  const answered = await waitFor(() => page.evaluate(() => {
+    const button = [...document.querySelectorAll('button')].find((x) => x.innerText.includes('Yes, I trust'));
+    button?.click();
+    return !!button;
+  }), 8000, 500);
+  if (answered) await sleep(1500);
+}
+
 /** Open the Workflow Runs side panel once the shell is up (Theia needs a while after networkidle). */
 export async function showRunsPanel(page) {
   await page.waitForFunction(() => [...document.querySelectorAll('.lm-TabBar-tab')].some((e) => e.querySelector('.lm-TabBar-tabLabel')?.innerText.trim() === 'Workflow Runs' && e.getBoundingClientRect().width > 0), { timeout: 90000 });
+  await trustWorkspace(page);
   await sleep(1500);
   await openSideTab(page, 'Node Explorer'); await sleep(1500);
   await openSideTab(page, 'Workflow Runs'); await sleep(2500);
 }
 
 /** Click the first collapsed tree row with exactly this caption (expands it). Returns false when there is none. */
-async function expandCollapsedRow(page, caption) {
+export async function expandCollapsedRow(page, caption) {
   const at = await page.evaluate((t) => {
     const row = [...document.querySelectorAll('.theia-TreeNode')].find((e) => e.getBoundingClientRect().width > 0
       && e.querySelector('.theia-ExpansionToggle.theia-mod-collapsed') && e.innerText.replace(/\s+/g, ' ').trim() === t);
@@ -352,6 +367,19 @@ async function expandCollapsedRow(page, caption) {
   await page.mouse.click(at.x, at.y);
   await sleep(1500);
   return true;
+}
+
+/** Scroll the tree that holds the visible tree rows to its end; returns false when it was already there (or nothing scrolls). */
+export async function scrollTreeToEnd(page) {
+  const moved = await page.evaluate(() => {
+    let e = [...document.querySelectorAll('.theia-TreeNode')].find((n) => n.getBoundingClientRect().width > 0); // the Runs tree: other panels hold hidden trees
+    while (e && !(e.scrollHeight > e.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement;
+    if (!e || e.scrollTop + e.clientHeight >= e.scrollHeight - 2) return false;
+    e.scrollTop = e.scrollHeight;
+    return true;
+  });
+  if (moved) await sleep(800);
+  return moved;
 }
 
 /**
@@ -369,6 +397,9 @@ export async function expandRunFolder(page, runId) {
     if (rows.includes(runId)) { await clickRow(page, runId); return; }
     if (await expandCollapsedRow(page, 'systest')) continue;
     if (rows.includes('Load more...')) { await clickRow(page, 'Load more...'); continue; }
+    // The tree only renders the rows in (and near) view: with many pages loaded the "Load more..." row at the bottom is not in the DOM
+    // until the tree is scrolled down to it.
+    if (await scrollTreeToEnd(page)) continue;
     throw new Error(`Workflow Runs tree has no row for ${chain}: ${JSON.stringify(rows)}`);
   }
   throw new Error(`Workflow Runs tree: gave up looking for ${chain}`);

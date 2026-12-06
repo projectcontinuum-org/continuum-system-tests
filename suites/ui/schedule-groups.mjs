@@ -2,7 +2,7 @@
 // workflow's schedules and groups its runs by the fields the API returns (no name encoded into the workflow path).
 //
 // Run (compose workbench built WITH these changes serving; stack from `make up`; see the README, "Browser (UI) suites"):
-//   node suites/ui/schedule-groups.mjs            # or ONLY=<comma list of create,manage,groups,paging,workflows>; an unknown name exits 1
+//   node suites/ui/schedule-groups.mjs            # or ONLY=<comma list of create,manage,groups,paging,workflows,uri-colon>; an unknown name exits 1
 // Env: see lib.mjs. KEEP=1 keeps the temporary workspace. About 4 minutes. Everything runs as the `anonymous` tenant (the workbench
 // sends no x-continuum-user-id) under /systest/<runId>/ names or the temporary workspace; runs cannot be deleted, every schedule
 // is deleted in a finally. All schedules use a cron that never fires: only the scenario's own triggers start runs.
@@ -18,12 +18,22 @@
 //           after one schedule is deleted its runs are in the manual group and its group is gone.
 //   paging  a schedule with 11 runs at page size 10: the group shows 10 runs and "Load more...", which adds the 11th and leaves
 //           another group unchanged.
-//   workflows  25 workflows at page size 10: the top-level "Load more..." appends page 1, then page 2, until all 25 are listed.
+//   workflows  21 workflows at page size 10 (`<runId>/sub-a/wf-00..10`, `<runId>/sub-b/wf-11..20`: the sorted pages split folder sub-a): the
+//           top-level "Load more..." appends page 1, 2, ... once each until all are listed; after every click each folder is one row, no node
+//           id is shown twice, a folder that was open is still open, and sub-a shows all 11 workflows; a workflow of the last page opens its
+//           group and run; Refresh and a page-size change reload from page 0 and the tree holds exactly the workflows of that page.
+//   uri-colon  runs of the workflow named `a:b/<runId>/colon.cwf` (a colon in the first segment) and of normally named workflows laid out so
+//           that two top-level folders ("a:b", "systest") each hold a nested folder named <runId> (two workflows each) and an "other-<runId>"
+//           folder: the Runs tree shows "a:b" whole (no "a" / "a:" scheme row), every folder id carries its full path, BOTH <runId> branches
+//           expand to their workflows and runs (a nested folder name shared by two parents must not mix them up), and the colon run opens in
+//           the viewer. Then "Open in Editor" (context menu) on the colon workflow requests file:///a%3Ab/<runId>/colon.cwf (read from the new
+//           editor tab's id and the file system's "no such file" error; the file is not in the workspace), never file:///b/...; the normal
+//           name /systest/<runId>/colon-control.cwf is the control.
 import fs from 'node:fs';
 import path from 'node:path';
 import { WORKBENCH_URL, MANUAL_GROUP_LABEL, launch, record, shot, sleep, makeWorkspace, removeWorkspace, workbenchPath, openWorkflow,
-  runScenarios, finishSuite, waitFor, visibleRows, clickRow, RUN_ROW, showRunsPanel, expandRunFolder } from './lib.mjs';
-import { startRun, listSchedules, scheduleFixtures, workflowModel, api } from './platform-api.mjs';
+  runScenarios, finishSuite, waitFor, visibleRows, clickRow, RUN_ROW, showRunsPanel, expandRunFolder, expandCollapsedRow } from './lib.mjs';
+import { startRun, waitRunEnded, listSchedules, scheduleFixtures, workflowModel, api } from './platform-api.mjs';
 
 const runId = Date.now().toString(36);
 const apiPath = (name) => `/systest/${runId}/${name}.cwf`;
@@ -306,25 +316,34 @@ async function scenarioPaging() {
 }
 
 /**
- * Captions of the collapsed rows on screen that are folders on the way to this run's workflows. Other workflows of the time
- * window (workflow rows are expandable too) are left collapsed so that no group "Load more..." row gets on screen.
- */
-const collapsedFolders = (page) => page.evaluate((own) => [...document.querySelectorAll('.theia-TreeNode')]
-  .filter((e) => e.getBoundingClientRect().width > 0 && e.querySelector('.theia-ExpansionToggle.theia-mod-collapsed'))
-  .map((e) => e.innerText.replace(/\s+/g, ' ').trim())
-  .filter((caption) => own.includes(caption)), ['systest', runId, `systest/${runId}`]);
-
-/**
  * The workflow list itself pages at the toolbar's page size: 21 workflows (plus whatever else ran in the time window) at page
  * size 10 are at least three pages, and each click on the top-level "Load more..." must append the next page (page=1, page=2, ...,
- * never the same page twice) until every workflow is listed and the link is gone. The page-by-page folder trees are merged, so
- * folders are expanded before the workflows are counted.
+ * never the same page twice) until every workflow is listed and the link is gone.
+ *
+ * The URIs come back sorted, so a folder is split across pages: the 21 workflows are `<runId>/sub-a/wf-00..10` (11 of them: any 11
+ * consecutive sorted URIs cross a page boundary, whatever else is in the window) and `<runId>/sub-b/wf-11..20`. After every "Load more..."
+ * the tree is the one a single big page would give: exactly one row per folder, every node id unique, a folder that was open stays
+ * open, and in the end every workflow is there. Then Refresh and a page-size change must reload from page 0 with no row left over.
  */
 async function scenarioWorkflowPaging() {
   const startedAt = Date.now();
   const total = 21;
-  const names = Array.from({ length: total }, (_, n) => `wf-${String(n).padStart(2, '0')}`);
-  await Promise.all(names.map((name) => startRun(apiPath(name))));
+  const own = `systest/${runId}`;
+  const names = Array.from({ length: total }, (_, n) => `${n <= 10 ? 'sub-a' : 'sub-b'}/wf-${String(n).padStart(2, '0')}`);
+  const uris = names.map((name) => apiPath(name));
+  const runIds = await Promise.all(uris.map((uri) => startRun(uri)));
+  /** Folders on the way to (and in) this run's workflows: `systest`, `systest/<runId>`, `systest/<runId>/sub-*`. */
+  const isOwnFolder = (id) => { const p = id?.startsWith('folder:') ? id.slice(7) : null; return p !== null && (`${own}/`.startsWith(`${p}/`) || p.startsWith(own)); };
+  const ownWorkflow = (id) => !!id && id.startsWith(`workflow:/${own}/sub-`);
+  /** Open collapsed folder rows (never workflow rows: their group rows would bring "Load more..." rows of their own), leaving `skip` alone. */
+  const expandFolders = async (page, { skip = new Set(), onlyOwn = true } = {}) => {
+    for (let i = 0; i < 80; i++) {
+      const next = (await treeNodes(page)).find((n) => n.state === 'collapsed' && /^folder:/.test(n.id) && (!onlyOwn || isOwnFolder(n.id)) && !skip.has(n.id));
+      if (!next) return;
+      await clickNode(page, next.id);
+    }
+    throw new Error('Workflow Runs tree: folders kept opening (80 clicks)');
+  };
   const { browser, page } = await launch({ height: TALL_VIEWPORT });
   try {
     const listRequests = [];
@@ -334,34 +353,263 @@ async function scenarioWorkflowPaging() {
     await setPageSize(page, 10);
     await showOnlyRunsSince(page, startedAt);
     const windowRequest = listRequests[listRequests.length - 1];
-    const expectedPages = (await (await fetch(encodeURI(windowRequest))).json()).page.totalPages;
+    const apiPage = async (request, n) => (await (await fetch(encodeURI(request.replace(/([?&])page=\d+/, `$1page=${n}`)))).json());
+    const firstApiPage = await apiPage(windowRequest, 0);
+    const expectedPages = firstApiPage.page.totalPages;
     const pageParams = () => listRequests.slice(listRequests.indexOf(windowRequest) + 1).map((u) => Number(/[?&]page=(\d+)/.exec(u)?.[1]));
-    const loadMoreShown = async () => (await visibleRows(page)).includes('Load more...');
-    const shownWorkflows = async () => {
-      for (let i = 0; i < 10; i++) { const folders = await collapsedFolders(page); if (!folders.length) break; await clickRow(page, folders[0]); }
-      return new Set((await visibleRows(page)).filter((r) => /^wf-\d\d$/.test(r)));
-    };
+    const loadMoreShown = async () => (await nodeIds(page)).some((id) => id?.startsWith('load-more:workflow-runs-root'));
+    const ownShown = async () => new Set((await nodeIds(page)).filter(ownWorkflow));
+    const subShown = async (sub) => (await nodeIds(page)).filter((id) => id?.startsWith(`workflow:/${own}/${sub}/`)).length;
     record('AC-5', 'workflows: the time window holds at least 3 pages of workflows at page size 10', expectedPages >= 3, `totalPages ${expectedPages}`);
-    const first = await shownWorkflows();
+    // The split is a property of the sorted data: which pages hold the URIs of folder sub-a, read from the API itself.
+    const pagesOfSubA = new Set();
+    for (let n = 0; n < expectedPages; n++) for (const uri of (await apiPage(windowRequest, n)).content) if (uri.startsWith(`/${own}/sub-a/`)) pagesOfSubA.add(n);
+    record('AC-5', 'workflows: the sorted pages split the folder sub-a (11 workflows) across at least two pages', pagesOfSubA.size >= 2, JSON.stringify([...pagesOfSubA]));
+
+    await expandFolders(page);
+    const first = await ownShown();
     record('AC-5', 'workflows: the first page shows the top-level "Load more..." and not every workflow', (await loadMoreShown()) && first.size < total, JSON.stringify({ shown: first.size }));
     await shot(page, 'schedule-groups-workflows-page0');
 
     // Other workflows of the time window (earlier scenarios, earlier runs of this suite in the same minute) share the pages, so a
     // click does not necessarily add one of this run's workflows; the requests, the final list and the link are what is asserted.
     const grew = [];
+    const problems = [];
+    const openChecked = []; // [page, folder ids that were open before that click]
     while (await loadMoreShown() && pageParams().length < expectedPages - 1) {
       const sent = pageParams().length;
+      const opened = (await treeNodes(page)).filter((n) => n.state === 'expanded' && isOwnFolder(n.id)).map((n) => n.id);
+      openChecked.push([sent + 1, opened]);
       await clickRow(page, 'Load more...');
       await waitFor(() => pageParams().length > sent, 10000, 300);
       await sleep(1500);
-      grew.push({ afterRequest: pageParams().length, shown: (await shownWorkflows()).size });
+      // A folder that was open stays open without a click (carried over by its id). A parent folder that a later page adds is new and starts
+      // collapsed, so only the new folders are opened here (never the ones that were open), and then every old one must be there and open.
+      await expandFolders(page, { skip: new Set(opened) });
+      const afterRebuild = await treeNodes(page);
+      for (const id of opened) { const row = afterRebuild.find((n) => n.id === id); if (!row || row.state !== 'expanded') problems.push(`${id} is ${row ? row.state : 'gone'} after page ${sent + 1}`); }
+      const all = await treeNodes(page);
+      const ids = all.map((n) => n.id);
+      const folderRows = ids.filter((id) => /^folder:/.test(id));
+      const duplicates = ids.filter((id, i) => ids.indexOf(id) !== i);
+      if (duplicates.length) problems.push(`duplicate ids after page ${sent + 1}: ${JSON.stringify(duplicates)}`);
+      if (new Set(folderRows).size !== folderRows.length) problems.push(`a folder path shows twice after page ${sent + 1}`);
+      grew.push({ afterRequest: pageParams().length, shown: (await ownShown()).size, sizeA: await subShown('sub-a'), sizeB: await subShown('sub-b') });
       await shot(page, `schedule-groups-workflows-page${pageParams().length}`);
     }
-    const final = await shownWorkflows();
+    const final = await ownShown();
     const wanted = Array.from({ length: expectedPages - 1 }, (_, n) => n + 1);
     record('AC-5', 'workflows: each "Load more..." requests the next page (page=1, page=2, ... once each, never page 1 again)', pageParams().join() === wanted.join(), JSON.stringify({ requested: pageParams(), expected: wanted }));
     record('AC-5', 'workflows: the appended pages show up in the tree (the list only grows)', grew.length === expectedPages - 1 && grew.every((g, i) => g.shown >= (i ? grew[i - 1].shown : first.size)) && grew[grew.length - 1].shown > first.size, JSON.stringify({ firstPage: first.size, afterEachClick: grew }));
-    record('AC-5', 'workflows: after the last page all 21 workflows are listed and the "Load more..." link is gone', final.size === total && names.every((n) => final.has(n)) && !(await loadMoreShown()), JSON.stringify({ shown: final.size }));
+    record('AC-5', 'workflows: after the last page all 21 workflows are listed and the "Load more..." link is gone', final.size === total && uris.every((u) => final.has(`workflow:${u}`)) && !(await loadMoreShown()), JSON.stringify({ shown: final.size }));
+    record('AC-5', 'workflows: after every "Load more..." each folder is one row, no node id (folder, workflow) appears twice, and a folder that was open is still open', problems.length === 0, JSON.stringify({ problems, openBeforeEachClick: openChecked }));
+    record('AC-5', 'workflows: the split folder sub-a shows all its 11 workflows (and sub-b its 10), each under exactly one folder row', await subShown('sub-a') === 11 && await subShown('sub-b') === 10
+      && (await nodeIds(page)).filter((id) => id === `folder:${own}/sub-a`).length === 1 && (await nodeIds(page)).filter((id) => id === `folder:${own}/sub-b`).length === 1, JSON.stringify({ sizeA: await subShown('sub-a'), sizeB: await subShown('sub-b') }));
+    await shot(page, 'schedule-groups-workflows-all');
+    // A workflow that came with the last page works like any other: its group and run load from the rebuilt tree.
+    const late = uris[total - 1];
+    await clickNode(page, `workflow:${late}`);
+    const group = await waitFor(async () => (await nodeIds(page)).find((id) => id?.startsWith(`schedule:${late}:`)), 20000, 500);
+    if (group) await clickNode(page, group);
+    const lateRun = !!group && !!(await waitFor(async () => (await nodeIds(page)).includes(`run:${runIds[total - 1]}`), 20000, 500));
+    record('AC-5', 'workflows: a workflow from the last page opens its group and its run in the rebuilt tree', lateRun, JSON.stringify({ group }));
+    await shot(page, 'schedule-groups-workflows-late-run');
+
+    // Refresh and a page-size change reload the list from page 0: afterwards the tree holds exactly the workflows of that first page.
+    const workflowRowIds = async () => new Set((await nodeIds(page)).filter((id) => /^workflow:/.test(id)));
+    const expectedFrom = async (request) => new Set((await apiPage(request, 0)).content.map((u) => `workflow:${u}`));
+    const sameSet = (a, b) => a.size === b.size && [...a].every((x) => b.has(x));
+    const mark = listRequests.length;
+    const refreshAt = await waitFor(() => page.evaluate(() => {
+      const r = document.querySelector('.workflow-runs-toolbar button[aria-label="Refresh"]')?.getBoundingClientRect(); // absent while the toolbar shows its spinner
+      return r && r.width > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
+    }), 15000, 300);
+    if (!refreshAt) { await shot(page, 'schedule-groups-workflows-no-refresh'); throw new Error('the Runs toolbar has no visible Refresh button'); }
+    await page.mouse.click(refreshAt.x, refreshAt.y);
+    await waitFor(() => listRequests.length > mark, 15000, 300);
+    await sleep(2500);
+    const refreshRequests = listRequests.slice(mark);
+    await expandFolders(page, { onlyOwn: false });
+    const afterRefresh = await workflowRowIds();
+    const expectedRefresh = await expectedFrom(refreshRequests[refreshRequests.length - 1]);
+    record('AC-5', 'workflows: Refresh reloads from page 0 only (one request, page=0) and the tree holds exactly the workflows of that page, no row of the later pages', refreshRequests.length === 1 && /[?&]page=0(&|$)/.test(refreshRequests[0]) && sameSet(afterRefresh, expectedRefresh), JSON.stringify({ requests: refreshRequests.map((u) => /[?&]page=\d+/.exec(u)?.[0]), shown: afterRefresh.size, expected: expectedRefresh.size, stale: [...afterRefresh].filter((x) => !expectedRefresh.has(x)).slice(0, 5) }));
+    const markMore = listRequests.length;
+    await clickRow(page, 'Load more...');
+    await waitFor(() => listRequests.length > markMore, 10000, 300);
+    record('AC-5', 'workflows: after Refresh the next "Load more..." asks for page 1 (not for the page after the one loaded before)', /[?&]page=1(&|$)/.test(listRequests[markMore] ?? ''), JSON.stringify(listRequests.slice(markMore).map((u) => /[?&]page=\d+/.exec(u)?.[0])));
+    await shot(page, 'schedule-groups-workflows-refreshed');
+
+    const markSize = listRequests.length;
+    await setPageSize(page, 20);
+    await waitFor(() => listRequests.length > markSize, 15000, 300);
+    await sleep(1500);
+    const sizeRequests = listRequests.slice(markSize);
+    await expandFolders(page, { onlyOwn: false });
+    const afterSize = await workflowRowIds();
+    const expectedSize = await expectedFrom(sizeRequests[sizeRequests.length - 1]);
+    record('AC-5', 'workflows: a page-size change (20) reloads from page 0 at the new size and the tree holds exactly that page\'s workflows, nothing left of the 10-per-page rows',
+      /[?&]page=0(&|$)/.test(sizeRequests[sizeRequests.length - 1] ?? '') && /[?&]size=20(&|$)/.test(sizeRequests[sizeRequests.length - 1] ?? '') && sameSet(afterSize, expectedSize), JSON.stringify({ requests: sizeRequests.map((u) => /[?&]page=\d+&size=\d+/.exec(u)?.[0]), shown: afterSize.size, expected: expectedSize.size, stale: [...afterSize].filter((x) => !expectedSize.has(x)).slice(0, 5) }));
+    await shot(page, 'schedule-groups-workflows-size20');
+  } finally { await browser.close(); }
+}
+
+/**
+ * The Runs tree rows on screen with the tree node's own id (`folder:<full path from the root>`, `workflow:<uri>`, `run:<workflowId>`, ...;
+ * Theia puts it in `data-node-id` on the expansion toggle and in `id` on the caption), so that two rows with the same caption (the same
+ * folder name under two parents) can be told apart.
+ */
+const treeNodes = (page) => page.evaluate(() => [...document.querySelectorAll('.theia-TreeNode')].filter((e) => e.getBoundingClientRect().width > 0).map((e) => ({
+  id: e.querySelector('[data-node-id]')?.getAttribute('data-node-id') ?? e.querySelector('.theia-TreeNodeSegmentGrow')?.id ?? null, text: e.innerText.replace(/\s+/g, ' ').trim(),
+  state: e.querySelector('.theia-ExpansionToggle') ? (e.querySelector('.theia-ExpansionToggle.theia-mod-collapsed') ? 'collapsed' : 'expanded') : 'leaf',
+})));
+const nodeIds = async (page) => (await treeNodes(page)).map((n) => n.id);
+
+/**
+ * Click the row with this node id: expand it when it is collapsed (a folder row is only clicked while it is collapsed because a second
+ * click would fold it again), select it when it is a leaf; with `double`, open it. Returns false when there is no such row.
+ */
+async function clickNode(page, id, { double = false, onlyIfCollapsed = true } = {}) {
+  const at = await page.evaluate(async (wanted, skipExpanded) => {
+    const row = [...document.querySelectorAll('.theia-TreeNode')].find((e) => e.getBoundingClientRect().width > 0
+      && (e.querySelector('[data-node-id]')?.getAttribute('data-node-id') ?? e.querySelector('.theia-TreeNodeSegmentGrow')?.id) === wanted);
+    if (!row) return null;
+    if (skipExpanded && row.querySelector('.theia-ExpansionToggle:not(.theia-mod-collapsed)')) return { skip: true };
+    row.scrollIntoView({ block: 'center' });
+    await new Promise((r) => setTimeout(r, 300));
+    const r = row.getBoundingClientRect();
+    return { x: r.x + 60, y: r.y + r.height / 2 };
+  }, id, onlyIfCollapsed);
+  if (!at) return false;
+  if (at.skip) return true;
+  await page.mouse.click(at.x, at.y, double ? { count: 2 } : {});
+  await sleep(1500);
+  return true;
+}
+
+/** Expand the nodes `ids` in order (each must be on screen once the one before it is open); throws with the rows when one is missing. */
+async function expandNodes(page, ids) {
+  for (const id of ids) {
+    if (!(await waitFor(async () => (await nodeIds(page)).includes(id), 20000, 500))) throw new Error(`Workflow Runs tree has no row ${id}: ${JSON.stringify(await treeNodes(page))}`);
+    await clickNode(page, id);
+  }
+}
+
+/** Ids and labels of the open workflow-editor tabs (the tab id embeds the widget id, which embeds the requested file URI). */
+const editorTabs = (page) => page.evaluate(() => [...document.querySelectorAll('.lm-TabBar-tab')]
+  .filter((e) => /^shell-tab-continuum-workflow-editor/.test(e.id))
+  .map((e) => ({ id: e.id, label: e.querySelector('.lm-TabBar-tabLabel')?.innerText.trim() ?? '' })));
+
+/**
+ * Right-click the workflow row `caption` in the Runs tree and run its context-menu command "Open in Editor" (selects the node, which
+ * the command needs). The workflow's file is not in the workspace, so what was REQUESTED is read from what the workbench shows: the
+ * new editor tab's id (the widget id embeds the file URI the command built) and the file system's "no such file" page error, which
+ * names the path it was asked to read. Returns the new tabs and the "no such file" messages that came with them.
+ */
+async function openFromTree(page, caption, pageErrors) {
+  const before = new Set((await editorTabs(page)).map((t) => t.id));
+  const errorsFrom = pageErrors.length;
+  await rightClickRow(page, caption);
+  await clickText(page, '.lm-Menu-item, .p-Menu-item', /^Open in Editor$/);
+  const newTabs = await waitFor(async () => { const t = (await editorTabs(page)).filter((x) => !before.has(x.id)); return t.length && t; }, 20000, 500) || [];
+  await waitFor(() => pageErrors.length > errorsFrom, 10000, 300); // the read of the missing file fails a moment after the tab opens
+  return { newTabs, fileErrors: pageErrors.slice(errorsFrom) };
+}
+
+async function scenarioUriColon() {
+  const folder = 'a:b';
+  const workflow = `${folder}/${runId}/colon.cwf`;
+  // Two top-level folders ("a:b" and "systest") each hold a nested folder with the SAME name `<runId>` plus a second folder, so neither top-level
+  // folder is collapsed into its child and both `<runId>` folders hold two workflows: the layout that gave both nested folders the id
+  // `folder:<runId>` (no parent path), which made the tree show one of them empty and lose a row. Every folder id must carry its full path.
+  const control = `/systest/${runId}/colon-control.cwf`;
+  const others = [`${folder}/${runId}/colon-two.cwf`, `${folder}/other-${runId}/side-colon.cwf`, `/systest/${runId}/control-two.cwf`, `/systest/other-${runId}/side-control.cwf`];
+  const startedAt = Date.now();
+  const workflowId = await startRun(workflow);
+  const run = await waitRunEnded(workflowId);
+  const controlId = await startRun(control); // a normal name, for the positive control of the Open in Editor command
+  const otherIds = await Promise.all(others.map((w) => startRun(w)));
+  await Promise.all([controlId, ...otherIds].map((id) => waitRunEnded(id)));
+  record('Tree', 'uri-colon: the platform accepts the colon name and keeps it unchanged as the run\'s workflow URI', run.workflowUri === workflow && run.status === 'FINISHED', JSON.stringify({ workflowUri: run.workflowUri, status: run.status }));
+  // Open in Editor on these workflows opens an editor for a file that is not in the workspace: the file system's "no such file" page
+  // error for exactly these two files is provoked on purpose; any other error still fails the scenario.
+  const missingFile = /^pageerror EntryNotFound \(FileSystemError\): Error: ENOENT: no such file or directory, open '[^']*\/colon(-control)?\.cwf'/;
+  const { browser, page } = await launch({ height: TALL_VIEWPORT, allow: [missingFile] });
+  try {
+    const runRequests = [];
+    page.on('response', (r) => { if (r.url().includes(`/workflow-runs/${workflowId}`)) runRequests.push(r.status()); });
+    const pageErrors = [];
+    page.on('pageerror', (e) => { if (/ENOENT/.test(e.message)) pageErrors.push(e.message.split('\n')[0]); });
+    await page.goto(WORKBENCH_URL + '/', { waitUntil: 'networkidle2', timeout: 120000 });
+    await showRunsPanel(page);
+    await showOnlyRunsSince(page, startedAt);
+    const top = await waitFor(async () => { const r = await treeNodes(page); return r.some((n) => n.id === 'folder:systest') && r.some((n) => n.id === `folder:${folder}`) && r; }, 30000) || await treeNodes(page);
+    const stray = ['a', 'a:', 'b', 'a/b', `a/b/${runId}`, 'a:/b'].filter((caption) => top.some((n) => n.text === caption));
+    record('Tree', `uri-colon: the top level shows the folder "${folder}" whole (id folder:${folder}) next to "systest", with no "a" or "a:" scheme row`,
+      top.some((n) => n.id === `folder:${folder}` && n.text === folder) && top.some((n) => n.id === 'folder:systest' && n.text === 'systest') && stray.length === 0, JSON.stringify({ rows: top, stray }));
+    await shot(page, 'schedule-groups-uri-colon-top');
+
+    // Both top-level folders hold a nested folder named <runId> (and a second folder): open everything and check that BOTH branches show
+    // their folders, workflows and runs (before the fix both nested folders shared the id folder:<runId>, so one of them stayed empty).
+    const colonBranch = [`folder:${folder}/${runId}`, `folder:${folder}/other-${runId}`];
+    const controlBranch = [`folder:systest/${runId}`, `folder:systest/other-${runId}`];
+    await expandNodes(page, [`folder:${folder}`, 'folder:systest', ...colonBranch, ...controlBranch]);
+    const folders = await treeNodes(page);
+    const wantedFolders = [`folder:${folder}`, 'folder:systest', ...colonBranch, ...controlBranch];
+    const ids = folders.map((n) => n.id);
+    record('Tree', 'uri-colon: two top-level folders each show a nested folder named <runId> and an "other-<runId>" folder, every folder id carrying its full path and no id shown twice',
+      wantedFolders.every((id) => ids.includes(id)) && new Set(ids).size === ids.length && folders.filter((n) => n.text === runId).length === 2, JSON.stringify(folders));
+    const uriOf = { colon: workflow, 'colon-two': others[0], 'side-colon': others[1], 'colon-control': control, 'control-two': others[2], 'side-control': others[3] };
+    const workflowIds = Object.fromEntries(Object.entries(uriOf).map(([label, uri]) => [label, `workflow:${uri}`]));
+    await shot(page, 'schedule-groups-uri-colon-folders');
+    const shown = await treeNodes(page);
+    const notYet = Object.entries(workflowIds).filter(([, id]) => !shown.some((n) => n.id === id));
+    record('Tree', 'uri-colon: both <runId> branches show their workflows ("a:b/<runId>": colon, colon-two, side-colon; "systest/<runId>": colon-control, control-two, side-control), none missing or empty',
+      notYet.length === 0 && shown.filter((n) => n.state === 'collapsed' && wantedFolders.includes(n.id)).length === 0, JSON.stringify({ missing: notYet.map(([label]) => label), rows: shown }));
+
+    // Expand each of the two workflows that are opened below: workflow, then its group, then the run row (run:<workflowId>).
+    const showRun = async (label, id) => {
+      await clickNode(page, workflowIds[label]);
+      const group = await waitFor(async () => (await nodeIds(page)).find((x) => x?.startsWith(`schedule:${uriOf[label]}:`)), 20000, 500);
+      if (!group) throw new Error(`workflow "${label}" has no group row: ${JSON.stringify(await treeNodes(page))}`);
+      if (!(await treeNodes(page)).some((n) => n.id === group && n.text === MANUAL_GROUP_LABEL)) throw new Error(`workflow "${label}" has no group "${MANUAL_GROUP_LABEL}": ${JSON.stringify(await treeNodes(page))}`);
+      await clickNode(page, group);
+      return !!(await waitFor(async () => (await nodeIds(page)).includes(`run:${id}`), 20000, 500));
+    };
+    const colonRun = await showRun('colon', workflowId);
+    const controlRun = await showRun('colon-control', controlId);
+    record('Tree', 'uri-colon: each workflow\'s group holds its run, in both branches at once (run rows run:<workflowId> for "a:b/<runId>/colon" and "systest/<runId>/colon-control")', colonRun && controlRun, JSON.stringify(await treeNodes(page)));
+    await shot(page, 'schedule-groups-uri-colon-expanded');
+    if (!colonRun) return;
+
+    await clickNode(page, `run:${workflowId}`, { double: true, onlyIfCollapsed: false });
+    const viewer = await waitFor(() => page.evaluate(() => {
+      const nodes = [...document.querySelectorAll('.react-flow__node')].filter((e) => e.getBoundingClientRect().width > 0);
+      return nodes.length > 0 && nodes.some((n) => /Success/.test(n.innerText)) ? nodes.length : 0;
+    }), 60000, 500);
+    record('Tree', 'uri-colon: double-clicking the run opens the viewer with the finished nodes, and the run record was read for this run (200)', viewer > 0 && runRequests.includes(200), JSON.stringify({ canvasNodes: viewer, runRequestStatuses: runRequests }));
+    await shot(page, 'schedule-groups-uri-colon-viewer');
+
+    // Open in Editor on the colon workflow: the command builds the file URI from the workflow name. The file is not in the workspace.
+    // The old code parsed the name as a URL and requested file:///b/<runId>/colon.cwf (scheme "a:" dropped); the fix requests file:///a%3Ab/...
+    const opened = await openFromTree(page, 'colon', pageErrors);
+    const tabIds = opened.newTabs.map((t) => t.id);
+    const wanted = new RegExp(`^shell-tab-continuum-workflow-editor:\\S*file:///a(%3A|:)b/${runId}/colon\\.cwf$`, 'i');
+    record('Tree', 'uri-colon: "Open in Editor" on the colon workflow opens an editor for file:///a%3Ab/<runId>/colon.cwf (the "a:b" folder under the root), not file:///b/...',
+      opened.newTabs.length === 1 && wanted.test(tabIds[0]) && !tabIds.some((id) => /file:\/\/\/b\//.test(id)), JSON.stringify(opened.newTabs));
+    record('Tree', 'uri-colon: the file system was asked for the path "a:b/<runId>/colon.cwf", never "b/<runId>/colon.cwf" without the folder',
+      opened.fileErrors.length > 0 && opened.fileErrors.every((m) => m.includes(`a:b/${runId}/colon.cwf`) && !new RegExp(`open '/?b/${runId}`).test(m)), JSON.stringify(opened.fileErrors));
+    await shot(page, 'schedule-groups-uri-colon-open');
+
+    // Positive control: a normal name resolves the way it always did (file:///systest/<runId>/colon-control.cwf). Its row is already in the
+    // tree (the systest/<runId> branch was opened above next to the colon branch).
+    if (!(await nodeIds(page)).includes(workflowIds['colon-control'])) { await shot(page, 'schedule-groups-uri-colon-control-missing'); throw new Error(`Workflow Runs tree has no row ${workflowIds['colon-control']}: ${JSON.stringify(await treeNodes(page))}`); }
+    const controlOpened = await openFromTree(page, 'colon-control', pageErrors);
+    const controlIds = controlOpened.newTabs.map((t) => t.id);
+    record('Tree', 'uri-colon: control: "Open in Editor" on a normally named workflow opens an editor for file:///systest/<runId>/colon-control.cwf as before',
+      controlOpened.newTabs.length === 1 && new RegExp(`^shell-tab-continuum-workflow-editor:\\S*file:///systest/${runId}/colon-control\\.cwf$`).test(controlIds[0]), JSON.stringify(controlOpened.newTabs));
+    record('Tree', 'uri-colon: control: the file system was asked for "systest/<runId>/colon-control.cwf"',
+      controlOpened.fileErrors.length > 0 && controlOpened.fileErrors.every((m) => m.includes(`systest/${runId}/colon-control.cwf`)), JSON.stringify(controlOpened.fileErrors));
+    await shot(page, 'schedule-groups-uri-colon-open-control');
   } finally { await browser.close(); }
 }
 
@@ -371,5 +619,6 @@ await runScenarios('schedule-groups', [
   { name: 'groups', run: scenarioGroups },
   { name: 'paging', run: scenarioPaging },
   { name: 'workflows', run: scenarioWorkflowPaging },
+  { name: 'uri-colon', run: scenarioUriColon },
 ]);
 finishSuite('schedule-groups');

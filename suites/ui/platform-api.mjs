@@ -3,7 +3,7 @@
 // tenant too, which is what the workbench's own calls see. Not a suite itself.
 import fs from 'node:fs';
 import path from 'node:path';
-import { WORKFLOW_SUPPORTED_VERSION_MAX } from '../../lib/util.js';
+import { WORKFLOW_SUPPORTED_VERSION_MAX, isTerminal } from '../../lib/util.js';
 import { API, sleep, waitFor } from './lib.mjs';
 
 const FIXTURE = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../fixtures/workflows/anomaly-detector.json');
@@ -29,6 +29,17 @@ export async function startRun(workflowPath) {
   const r = await api('POST', '/api/v1/workflow', workflowModel(workflowPath));
   if (r.status !== 200 || !r.json?.workflowId) throw new Error(`start ${workflowPath}: ${r.status} ${r.text.slice(0, 200)}`);
   return r.json.workflowId;
+}
+
+/** Poll the run record until the run has ended (any final status); returns the record, or throws after `timeoutMs`. */
+export async function waitRunEnded(workflowId, timeoutMs = 120000) {
+  let last;
+  const ended = await waitFor(async () => {
+    last = (await api('GET', `/api/v1/workflow-runs/${encodeURIComponent(workflowId)}`)).json;
+    return isTerminal(last?.status);
+  }, timeoutMs, 1500);
+  if (!ended) throw new Error(`run ${workflowId} did not end: ${last?.status}`);
+  return last;
 }
 
 /** All of the tenant's schedules, as the platform returns them. */
