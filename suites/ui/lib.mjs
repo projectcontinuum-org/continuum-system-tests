@@ -321,6 +321,9 @@ export const visibleRows = (page) => page.evaluate(() => [...document.querySelec
 export async function clickRow(page, caption, { double = false } = {}) {
   await page.waitForFunction((t) => [...document.querySelectorAll('.theia-TreeNode')].some((e) => e.getBoundingClientRect().width > 0 && e.innerText.replace(/\s+/g, ' ').trim() === t), { timeout: 30000 }, caption);
   const h = await page.evaluateHandle((t) => [...document.querySelectorAll('.theia-TreeNode')].find((e) => e.getBoundingClientRect().width > 0 && e.innerText.replace(/\s+/g, ' ').trim() === t), caption);
+  // A stack that has run many suites lists more folders than fit on screen: scroll the row into view, or the click lands outside the panel.
+  await h.asElement().evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await sleep(300);
   const bx = await h.asElement().boundingBox();
   await page.mouse.click(bx.x + 60, bx.y + bx.height / 2, double ? { count: 2 } : {});
   await sleep(1500);

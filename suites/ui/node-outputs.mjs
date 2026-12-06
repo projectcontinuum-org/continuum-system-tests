@@ -184,6 +184,9 @@ async function scenarioTree() {
     await openRunFromTree(page, 'tree', MANUAL_GROUP_LABEL);
     await openOutputs(page, TABLE_NODE);
     await checkTableAndPaging(page, seen, workflowId, 'tree');
+  } catch (e) {
+    await shot(page, 'tree-failure').catch(() => undefined);
+    throw e;
   } finally { await browser.close(); }
 }
 
@@ -211,6 +214,9 @@ async function scenarioScheduled() {
       const req = seen.find((s) => s.nodeId === TABLE_NODE);
       record('AC-19', 'scheduled: the ":" of the workflow id is sent percent-encoded (%3A) in the data path', !!req && req.rawId === encodeURIComponent(workflowId) && req.rawId.includes('%3A'), JSON.stringify(req));
       await checkTableAndPaging(page, seen, workflowId, 'scheduled');
+    } catch (e) {
+      await shot(page, 'scheduled-failure').catch(() => undefined);
+      throw e;
     } finally { await browser.close(); }
   } finally {
     const del = await api('DELETE', `/api/v1/workflow/schedule/${scheduleId}`);

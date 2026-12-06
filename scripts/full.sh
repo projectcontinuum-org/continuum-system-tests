@@ -21,7 +21,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 API_SUITES=(workflow runs schedules node-explorer data node-run-folders credentials loops cluster-manager)
-UI_SUITES=(loops loops-dialog canvas-theia-theme schedule-groups)
+UI_SUITES=(loops loops-dialog canvas-theia-theme schedule-groups node-docs)
 LOAD_PROFILES=${LOAD_PROFILES:-throughput stress spike soak}
 
 LOG_DIR=${FULL_LOG_DIR:-reports/full-$(date +%Y%m%d-%H%M%S)}

@@ -231,7 +231,7 @@ No feature-base node sets a flow variable of your choosing, so the live loop run
 
 ## Browser (UI) suites
 
-Puppeteer scenarios that drive the real workbench in headless Chromium, in `suites/ui/` (plain Node ESM, not k6). They are not part of `make api`, `make smoke` or `make tenancy`. A full `make ui` takes about 40 minutes (`loops` ~4, `loops-dialog` ~16, `canvas-theia-theme` ~15, `schedule-groups` ~5).
+Puppeteer scenarios that drive the real workbench in headless Chromium, in `suites/ui/` (plain Node ESM, not k6). They are not part of `make api`, `make smoke` or `make tenancy`. A full `make ui` takes about 40 minutes (`loops` ~4, `loops-dialog` ~16, `canvas-theia-theme` ~15, `schedule-groups` ~5, `node-docs` ~1).
 
 | Suite | What it checks |
 |---|---|
@@ -240,13 +240,14 @@ Puppeteer scenarios that drive the real workbench in headless Chromium, in `suit
 | `canvas-theia-theme.mjs` | The workflow canvas, nodes, loops, run viewer and dialogs follow the active Theia colour theme: live switching across six themes, nested-loop tints and contrast, run states from real runs, the CEL error border, independence from the OS colour scheme. |
 | `node-outputs.mjs` | The run viewer's Node Outputs dialog reads a node's table by the run's workflow id (`/api-server/api/v1/data/<workflowId>/nodes/<node>/outputs/<port>`): a run started from the editor and one opened from the Workflow Runs tree show rows and page (page=1 on the same path); a scheduled run (workflow id with `:`) is opened under the group named like its schedule, sends the id as `%3A` and shows rows. Run it with `node`. About 3 minutes. |
 | `schedule-groups.mjs` | Schedules without an encoded name. `create`: the Schedule dialog stores the generated label as the schedule's `name` and the file's real path as its workflow name (read back through the API, no `.schedule`, no "Stored as" text). `manage`: Manage Schedules lists only the open workflow's schedules (columns Name, Cron, Time zone, Status, Next run), and the Runs tree's right-click "Pause All Schedules" / "Resume All Schedules" touch exactly that workflow's schedules. `groups`: one workflow node with a group per schedule (captioned with its name, also for a schedule named like its workflow) plus "(manual / deleted schedules)", each with its own runs; a deleted schedule's runs move into the manual group. `paging`: 11 runs at page size 10, "Load more..." adds the 11th to that group only (the page size also pages the workflow list, so the scenario narrows the toolbar to a Custom From/To window that holds only its own workflow; it also checks the request of the next page). `workflows`: 21 workflows at page size 10, the top-level "Load more..." requests page 1, 2, ... once each and every workflow ends up listed with the link gone. About 5 minutes; it needs the workbench rebuilt from the schedule-grouping change. |
+| `node-docs.mjs` | The Node Docs tab is titled with the node's display name. `docs-title`: the display names are read from the node registry (`GET /api/v1/node-explorer/search`, field `name`); the info icon ("View Documentation") of a Node Explorer leaf opens a bottom-panel tab labelled `Docs: <display name>` (not the class-name fragment of the id), its caption (Theia shows it as the hover tooltip of the tab) is the full node id and the documentation markdown renders; while that tab is a preview the info icon of a second node switches the same tab (label, caption, content); the preview tab's label is italic (computed `font-style`); after a double-click pins the tab (no longer a preview, label `font-style: normal`), a third node opens a second tab and the pinned one keeps its label and caption. Read-only, about 1 minute; it needs the workbench rebuilt from the docs-title change. |
 
 Every suite fails (exit 1) when a check fails, when no check ran, and when a scenario's browser logged an unexpected console error, uncaught page error or HTTP 4xx/5xx response. The allow-list is in `suites/ui/browser-errors.mjs`: Theia's "view container is disposed" error, the 404 for the missing favicon, and two plugin-host notices of a local workbench build (a Node deprecation warning, and the Kotlin plugin failing to start a language server that a local build does not ship).
 
 ### Run them
 
 ```bash
-make ui                                   # loops, loops-dialog, canvas-theia-theme and schedule-groups, one after another; fails if any failed
+make ui                                   # loops, loops-dialog, canvas-theia-theme, schedule-groups and node-docs, one after another; fails if any failed
 node suites/ui/loops-dialog.mjs           # one suite
 ONLY=mouse,payload node suites/ui/loops-dialog.mjs   # some scenarios of one suite
 ```
@@ -269,7 +270,7 @@ What they need:
 | `WORKBENCH_WORKSPACE_ROOT` | Where the workbench sees `docker/example-workflows` (default `/home/continuum/workspace`, the compose mount). Set it to that folder's absolute host path for a workbench started on the host |
 | `SHOT_DIR` | Where screenshots go (default `./screenshots`, git-ignored) |
 | `PUPPETEER_PATH` | Path to the `puppeteer` package |
-| `ONLY` | Comma-separated scenarios of **one** suite (run the suite with `node`; `make ui` refuses it). An unknown name exits 1. `loops.mjs`: `palette`, `badge`, `delete`, `reload` (the last three need `palette`). `loops-dialog.mjs`: `visual`, `run` (includes live and stored structured loop-count checks), `status-contrast`, `shapes`, `dialog`, `design`, `dragout`, `collapse`, `mouse`, `payload`, `r5edges`, `r5resize`, `r5theme` (all of them run by default). `canvas-theia-theme.mjs`: `themefollow`, `scheme`, `dialogs`, `cel`, `runs`, `deep`. `node-outputs.mjs`: `editor`, `tree`, `scheduled`. `schedule-groups.mjs`: `create`, `manage`, `groups`, `paging`, `workflows` |
+| `ONLY` | Comma-separated scenarios of **one** suite (run the suite with `node`; `make ui` refuses it). An unknown name exits 1. `loops.mjs`: `palette`, `badge`, `delete`, `reload` (the last three need `palette`). `loops-dialog.mjs`: `visual`, `run` (includes live and stored structured loop-count checks), `status-contrast`, `shapes`, `dialog`, `design`, `dragout`, `collapse`, `mouse`, `payload`, `r5edges`, `r5resize`, `r5theme` (all of them run by default). `canvas-theia-theme.mjs`: `themefollow`, `scheme`, `dialogs`, `cel`, `runs`, `deep`. `node-outputs.mjs`: `editor`, `tree`, `scheduled`. `schedule-groups.mjs`: `create`, `manage`, `groups`, `paging`, `workflows`. `node-docs.mjs`: `docs-title` |
 | `NETLOG`, `NETFULL` | Regex; logs matching API responses (`NETFULL=1` logs the full request body) |
 | `KEEP` | `loops-dialog.mjs`: keep the temp workspace |
 | `DIRS` | `loops-dialog.mjs` drag-out: comma list of `right,below,left,above` |
