@@ -15,20 +15,21 @@
 //   editor    open a workflow, RUN, Open Viewer, double-click the CreateTable node: the request is
 //             /api-server/api/v1/data/<workflowId from POST /workflow>/nodes/2/outputs/data?page=0&pageSize=25, rows show in
 //             [data-testid=node-output-table] (the DataGrid root), the next page sends page=1 on the same path.
-//   tree      the same for a finished run opened from the Workflow Runs tree (double-click the run).
-//   scheduled a scheduled run (workflow id `<scheduleId>-<RFC 3339 time>`, contains ':'): the id is sent percent-encoded
+//   tree      the same for a finished run opened from the Workflow Runs tree (double-click the run): the workflow's
+//             "(manual / deleted schedules)" group holds a run started directly.
+//   scheduled a scheduled run (workflow id `<scheduleId>-<RFC 3339 time>`, contains ':'): the run is opened under the group
+//             named like its schedule (the scenario fails when that group is missing); the id is sent percent-encoded
 //             (%3A) in the data path and rows show.
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
-import { API, WORKBENCH_URL, launch, record, shot, sleep, makeWorkspace, removeWorkspace, openWorkflow, openSideTab, runScenarios, finishSuite } from './lib.mjs';
+import { WORKFLOW_SUPPORTED_VERSION_MAX } from '../../lib/util.js';
+import { API, WORKBENCH_URL, MANUAL_GROUP_LABEL, launch, record, shot, sleep, makeWorkspace, removeWorkspace, openWorkflow, runScenarios, finishSuite, waitFor, visibleRows, clickRow, RUN_ROW, showRunsPanel, expandRunFolder } from './lib.mjs';
 
 const runId = Date.now().toString(36);
 const FIXTURE = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../fixtures/workflows/anomaly-detector.json');
 const fixture = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
 const TABLE_NODE = '2'; // CreateTable: 1000 rows, ids 1..1000
 const DATA_PATH = /\/api-server\/api\/v1\/data\/([^/]+)\/nodes\/([^/]+)\/outputs\/([^/?]+)\?(.*)$/;
-const randomHex = (n) => crypto.randomBytes(n / 2).toString('hex');
 const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 // ------------------------------------------------------------------------------------------------ platform (as `anonymous`)
@@ -38,7 +39,7 @@ async function api(method, p, body) {
   let json; try { json = JSON.parse(text); } catch { json = undefined; }
   return { status: r.status, json, text };
 }
-const model = (name) => ({ ...JSON.parse(JSON.stringify(fixture)), id: randomHex(64), name: `/systest/${runId}/${name}.cwf` });
+const model = (name) => ({ ...JSON.parse(JSON.stringify(fixture)), version: WORKFLOW_SUPPORTED_VERSION_MAX, name: `/systest/${runId}/${name}.cwf` });
 async function startRun(name) {
   const r = await api('POST', '/api/v1/workflow', model(name));
   if (r.status !== 200 || !r.json?.workflowId) throw new Error(`start ${name}: ${r.status} ${r.text.slice(0, 200)}`);
@@ -65,53 +66,14 @@ function watchDataRequests(page) {
   });
   return seen;
 }
-async function waitFor(fn, timeoutMs, stepMs = 300) {
-  const end = Date.now() + timeoutMs;
-  for (;;) { const v = await fn(); if (v || Date.now() > end) return v; await sleep(stepMs); }
-}
-const visibleRows = (page) => page.evaluate(() => [...document.querySelectorAll('.theia-TreeNode')].filter((e) => e.getBoundingClientRect().width > 0).map((e) => e.innerText.replace(/\s+/g, ' ').trim()));
-async function clickRow(page, caption, { double = false } = {}) {
-  await page.waitForFunction((t) => [...document.querySelectorAll('.theia-TreeNode')].some((e) => e.getBoundingClientRect().width > 0 && e.innerText.replace(/\s+/g, ' ').trim() === t), { timeout: 30000 }, caption);
-  const h = await page.evaluateHandle((t) => [...document.querySelectorAll('.theia-TreeNode')].find((e) => e.getBoundingClientRect().width > 0 && e.innerText.replace(/\s+/g, ' ').trim() === t), caption);
-  const bx = await h.asElement().boundingBox();
-  await page.mouse.click(bx.x + 60, bx.y + bx.height / 2, double ? { count: 2 } : {});
-  await sleep(1500);
-}
-const RUN_ROW = /\d{1,2}:\d{2}:\d{2}/; // run rows are labelled with a locale date and time, e.g. "1 Dec 2026, 22:08:00" or "Dec 1, 2026, 10:08:00 PM"
-
-/** Open the Workflow Runs side panel once the shell is up (Theia needs a while after networkidle). */
-async function showRunsPanel(page) {
-  await page.waitForFunction(() => [...document.querySelectorAll('.lm-TabBar-tab')].some((e) => e.querySelector('.lm-TabBar-tabLabel')?.innerText.trim() === 'Workflow Runs' && e.getBoundingClientRect().width > 0), { timeout: 90000 });
-  await sleep(1500);
-  await openSideTab(page, 'Node Explorer'); await sleep(1500);
-  await openSideTab(page, 'Workflow Runs'); await sleep(2500);
-}
-
-/**
- * Expand the folders of /systest/<runId>/ in the Workflow Runs tree. The tree merges a folder chain with one child into one
- * row ("systest/<runId>") but shows "systest" alone once other runs share it, so the segments are followed one row at a time.
- */
-async function expandRunFolder(page) {
-  const segments = ['systest', runId];
-  let done = 0;
-  while (done < segments.length) {
-    const rows = await waitFor(async () => { const r = await visibleRows(page); return r.length && r; }, 30000);
-    let matched = false;
-    for (let n = segments.length; n > done; n--) {
-      const caption = segments.slice(done, n).join('/');
-      if ((rows || []).includes(caption)) { await clickRow(page, caption); done = n; matched = true; break; }
-    }
-    if (!matched) throw new Error(`Workflow Runs tree has no row for ${segments.slice(done).join('/')}: ${JSON.stringify(rows)}`);
-  }
-}
-
 /** Workflow Runs tree: systest/<runId> -> <workflow> -> <group> -> the only run; double-click it to open the viewer. */
 async function openRunFromTree(page, workflowName, group) {
   await showRunsPanel(page);
-  await expandRunFolder(page);
+  await expandRunFolder(page, runId);
   await clickRow(page, workflowName);
   const groups = await visibleRows(page);
-  await clickRow(page, typeof group === 'function' ? group(groups) : group);
+  if (!groups.includes(group)) throw new Error(`Workflow Runs tree: ${workflowName} has no group "${group}": ${JSON.stringify(groups)}`);
+  await clickRow(page, group);
   const run = await waitFor(async () => (await visibleRows(page)).find((t) => RUN_ROW.test(t)), 20000);
   if (!run) throw new Error(`no run row under ${workflowName}: ${JSON.stringify(await visibleRows(page))}`);
   await clickRow(page, run, { double: true });
@@ -219,9 +181,12 @@ async function scenarioTree() {
   try {
     const seen = watchDataRequests(page);
     await page.goto(WORKBENCH_URL + '/', { waitUntil: 'networkidle2', timeout: 120000 });
-    await openRunFromTree(page, 'tree', '(manual)');
+    await openRunFromTree(page, 'tree', MANUAL_GROUP_LABEL);
     await openOutputs(page, TABLE_NODE);
     await checkTableAndPaging(page, seen, workflowId, 'tree');
+  } catch (e) {
+    await shot(page, 'tree-failure').catch(() => undefined);
+    throw e;
   } finally { await browser.close(); }
 }
 
@@ -244,11 +209,14 @@ async function scenarioScheduled() {
       const seen = watchDataRequests(page);
       await page.goto(WORKBENCH_URL + '/', { waitUntil: 'networkidle2', timeout: 120000 });
       await sleep(5000);
-      await openRunFromTree(page, 'scheduled', (groups) => (groups.includes(name) ? name : '(manual)'));
+      await openRunFromTree(page, 'scheduled', name);
       await openOutputs(page, TABLE_NODE);
       const req = seen.find((s) => s.nodeId === TABLE_NODE);
       record('AC-19', 'scheduled: the ":" of the workflow id is sent percent-encoded (%3A) in the data path', !!req && req.rawId === encodeURIComponent(workflowId) && req.rawId.includes('%3A'), JSON.stringify(req));
       await checkTableAndPaging(page, seen, workflowId, 'scheduled');
+    } catch (e) {
+      await shot(page, 'scheduled-failure').catch(() => undefined);
+      throw e;
     } finally { await browser.close(); }
   } finally {
     const del = await api('DELETE', `/api/v1/workflow/schedule/${scheduleId}`);

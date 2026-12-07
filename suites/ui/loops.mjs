@@ -7,12 +7,13 @@
 //   ONLY=palette|badge|delete|reload  (comma list). `badge`, `delete` and `reload` read files that `palette` saves, so they need `palette` too.
 import fs from 'node:fs';
 import path from 'node:path';
+import { WORKFLOW_SUPPORTED_VERSION_MAX } from '../../lib/util.js';
 import { launch, record, shot, sleep, makeWorkspace, removeWorkspace, openWorkflow, openPalette, dragFromPalette, canvasNodes, zoomOut, drag, readCwf, connect, dblclick, saveWorkflow, runScenarios, finishSuite, widenLoop, FULL_HEADER_LOOP_WIDTH } from './lib.mjs';
 
 const runId = Date.now().toString(36);
 const ws = makeWorkspace(runId);
 process.on('exit', () => removeWorkspace(ws));
-const EMPTY = { id: 'e1', name: 'x.cwf', active: false, nodes: [], edges: [] };
+const EMPTY = { version: WORKFLOW_SUPPORTED_VERSION_MAX, name: 'x.cwf', active: false, nodes: [], edges: [] };
 const near = (a, b, tol = 6) => Math.abs(a - b) <= tol;
 const nodeOf = (cwf, id) => cwf.nodes.find((n) => n.id === id);
 const dropAndSave = async (page, label, x, y) => {

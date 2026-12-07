@@ -314,7 +314,7 @@ function noRunStored(t, o, model, label) {
 function nulInBodyChecks(t, d) {
   const cases = [
     ['a node property value', (m) => { m.nodes[0].data.properties.column = 'va\u0000lue'; }, '/nodes/0/data/properties/column'],
-    ['the workflow id', (m) => { m.id = `sys\u0000test-${m.id}`; }, '/id'],
+    ['the workflow name', (m) => { m.name = `${m.name}\u0000x`; }, '/name'],
     ['an edge id', (m) => { m.edges[0].id = 'e\u0000x'; }, '/edges/0/id'],
   ];
   for (const [place, mutate, pointer] of cases) {
@@ -328,7 +328,10 @@ function nulInBodyChecks(t, d) {
       [`a NUL in ${place}: the detail names the pointer and contains no NUL`]: (r) =>
         typeof problem.detail === 'string' && problem.detail.indexOf(`'${pointer}'`) >= 0 && problem.detail.indexOf('\u0000') === -1 && r.body.indexOf('\u0000') === -1,
     });
-    noRunStored(t, t, model, `a NUL in ${place}`);
+    // The run lookup filters by the model's name, so it only makes sense when the name itself carries no NUL.
+    if (model.name.indexOf('\u0000') === -1) {
+      noRunStored(t, t, model, `a NUL in ${place}`);
+    }
   }
 }
 

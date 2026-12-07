@@ -8,7 +8,8 @@
 //   (no ONLY = all of them, in that order; an unknown name exits 1).
 import fs from 'node:fs';
 import path from 'node:path';
-import { drag, API, flags, launch, record, shot, sleep, makeWorkspace, removeWorkspace, openWorkflow, canvasNodes, zoomOut, dblclick, setTheme, runScenarios, finishSuite, widenLoop, FULL_HEADER_LOOP_WIDTH } from './lib.mjs';
+import { WORKFLOW_SUPPORTED_VERSION_MAX } from '../../lib/util.js';
+import { drag, API, WORKBENCH_URL, MANUAL_GROUP_LABEL, flags, launch, record, shot, sleep, makeWorkspace, removeWorkspace, openWorkflow, openSideTab, canvasNodes, zoomOut, dblclick, setTheme, runScenarios, finishSuite, widenLoop, FULL_HEADER_LOOP_WIDTH, expandRunFolder } from './lib.mjs';
 
 const runId = Date.now().toString(36);
 const ws = makeWorkspace(runId);
@@ -32,7 +33,7 @@ function build(condition, extra = {}) {
   seed.data.properties = { jsonArrayString: '[{"id":1,"value":10},{"id":2,"value":20},{"id":3,"value":30}]' };
   const m = clone(splitTpl); m.id = 'm1'; m.parentId = 'L'; m.extent = undefined; m.position = { x: 120, y: 100 };
   m.data.properties = { column: 'value', threshold: 15 };
-  return { id: 'wf-' + runId, name: 'x.cwf', active: false, nodes: [loop, seed, m], edges: [{ type: 'BaseEdge', source: 'seed', sourceHandle: 'data', target: 'm1', targetHandle: 'data', id: 'reactflow__edge-seeddata-m1data' }] };
+  return { version: WORKFLOW_SUPPORTED_VERSION_MAX, name: 'x.cwf', active: false, nodes: [loop, seed, m], edges: [{ type: 'BaseEdge', source: 'seed', sourceHandle: 'data', target: 'm1', targetHandle: 'data', id: 'reactflow__edge-seeddata-m1data' }] };
 }
 const write = (name, wf) => { fs.writeFileSync(path.join(ws, name), JSON.stringify(wf)); return path.join(ws, name); };
 const tids = (page) => page.evaluate(() => [...document.querySelectorAll('[data-testid]')].map((e) => e.dataset.testid).filter((t) => /loop-condition/.test(t)));
@@ -303,7 +304,13 @@ async function runAndView(name, wf, shotName) {
   try {
     await openWorkflow(page, ws, name);
     await zoomOut(page, 1);
+    const workflowResponse = page.waitForResponse((response) =>
+      response.request().method() === 'POST'
+      && new URL(response.url()).pathname.endsWith('/api-server/api/v1/workflow'),
+    { timeout: 30000 });
     await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => /^\s*RUN/.test(b.innerText)).click());
+    const workflowId = (await (await workflowResponse).json()).workflowId;
+    if (!workflowId) throw new Error('workbench start response did not contain workflowId');
     let notif = [];
     for (let i = 0; i < 60; i++) { // click "Open Viewer" the moment the notification appears (so a running loop can be caught)
       await sleep(250);
@@ -312,10 +319,24 @@ async function runAndView(name, wf, shotName) {
     }
     notif = await page.evaluate(() => [...document.querySelectorAll('.theia-notification-list-item')].map((e) => e.innerText.replace(/\s+/g, ' ')));
     let txt = ''; const seen = [];
+    let firstCountLabel = null;
+    let advancedCountScreenshot = false;
     for (let i = 0; i < 150; i++) {
-      await sleep(i < 20 ? 400 : 1500);
+      await sleep(i < 40 ? 150 : 500);
       txt = await page.evaluate(() => { const Ls = [...document.querySelectorAll('[data-testid^="loop-node-"]')]; return Ls.length ? Ls[Ls.length - 1].innerText.replace(/\s+/g, ' ') : ''; });
-      if (txt && seen[seen.length - 1] !== txt) { seen.push(txt); if (/Iteration \d+ of/i.test(txt) && !globalThis.__shotRunning) { globalThis.__shotRunning = true; await shot(page, shotName + '-running'); } }
+      const countLabel = await page.evaluate(() => [...document.querySelectorAll('[data-testid^="loop-node-"] [data-testid="loop-iteration-count"]')]
+        .filter((element) => element.getBoundingClientRect().width > 0)
+        .pop()?.innerText.trim() ?? null);
+      if (countLabel && seen[seen.length - 1] !== countLabel) {
+        seen.push(countLabel);
+        if (firstCountLabel === null) {
+          firstCountLabel = countLabel;
+          await shot(page, shotName + '-running-first-count');
+        } else if (!advancedCountScreenshot && countLabel !== firstCountLabel) {
+          advancedCountScreenshot = true;
+          await shot(page, shotName + '-running-advanced-count');
+        }
+      }
       if (/Finished after|Stopped at|Failed|Skipped|No node/i.test(txt) && !/Iteration \d+ of/i.test(txt)) break;
     }
     console.log('SEEN', name, JSON.stringify(seen));
@@ -342,11 +363,72 @@ async function runAndView(name, wf, shotName) {
       const loopRect = rect(L);
       const gaugeEl = [...document.querySelectorAll('[role="meter"][aria-label="Workflow history events used"]')].filter((e) => e.getBoundingClientRect().width > 0).pop();
       const gauge = gaugeEl && { now: Number(gaugeEl.getAttribute('aria-valuenow')), text: gaugeEl.innerText.trim() };
-      return { overlapping, statusFull: st ? st.scrollWidth <= st.clientWidth + 1 && st.innerText.length > 5 : null, statusText: st?.innerText ?? null, gauge, loopRect, boxes, memberStatus, loopText: L?.innerText.replace(/\n+/g, ' '), loopCls: L?.className, loopBg: L && getComputedStyle(L).borderColor, nodes, tabs: [...document.querySelectorAll('.lm-TabBar-tabLabel')].map((e) => e.innerText) };
+      return { overlapping, statusFull: st ? st.scrollWidth <= st.clientWidth + 1 && st.innerText.length > 5 : null, statusText: st?.innerText ?? null, gauge, loopRect, boxes, memberStatus, loopText: L?.innerText.replace(/\n+/g, ' '), iterationCountLabel: L?.querySelector('[data-testid="loop-iteration-count"]')?.innerText.trim() ?? null, loopCls: L?.className, loopBg: L && getComputedStyle(L).borderColor, nodes, tabs: [...document.querySelectorAll('.lm-TabBar-tabLabel')].map((e) => e.innerText) };
     });
     console.log('VIEWER', name, JSON.stringify(info));
-    return { info, errs, notif, seen };
+    return { info, errs, notif, seen, workflowId };
   } finally { await browser.close(); }
+}
+
+async function clickRunTreeRow(page, caption, double = false) {
+  await page.waitForFunction((text) => [...document.querySelectorAll('.theia-TreeNode')]
+    .some((element) => element.getBoundingClientRect().width > 0
+      && element.innerText.replace(/\s+/g, ' ').trim() === text), { timeout: 30000 }, caption);
+  const row = await page.evaluateHandle((text) => [...document.querySelectorAll('.theia-TreeNode')]
+    .find((element) => element.getBoundingClientRect().width > 0
+      && element.innerText.replace(/\s+/g, ' ').trim() === text), caption);
+  const bounds = await row.asElement().boundingBox();
+  await page.mouse.click(bounds.x + 60, bounds.y + bounds.height / 2, double ? { count: 2 } : {});
+  await sleep(1200);
+}
+
+const expandTestRunFolder = (page) => expandRunFolder(page, runId);
+
+async function openStoredLoopRun(page, workflowName) {
+  await page.goto(WORKBENCH_URL + '/', { waitUntil: 'networkidle2', timeout: 120000 });
+  await page.waitForFunction(() => document.querySelector('.theia-app-shell, #theia-app-shell')
+    && [...document.querySelectorAll('.lm-TabBar-tabLabel')].some((element) => element.innerText.trim() === 'Workflow Runs'), { timeout: 90000 });
+  await openSideTab(page, 'Node Explorer');
+  await sleep(1000);
+  await openSideTab(page, 'Workflow Runs');
+  await sleep(1500);
+  await expandTestRunFolder(page);
+  await clickRunTreeRow(page, workflowName);
+  await clickRunTreeRow(page, MANUAL_GROUP_LABEL);
+  const runRow = await page.waitForFunction(() => [...document.querySelectorAll('.theia-TreeNode')]
+    .filter((element) => element.getBoundingClientRect().width > 0)
+    .map((element) => element.innerText.replace(/\s+/g, ' ').trim()).find((text) => /\d{1,2}:\d{2}:\d{2}/.test(text)), { timeout: 20000 });
+  const runCaption = await runRow.jsonValue();
+  await clickRunTreeRow(page, runCaption, true);
+  await page.waitForFunction(() => [...document.querySelectorAll('.react-flow__node[data-id="L"] [data-testid="loop-iteration-count"]')]
+    .some((element) => element.getBoundingClientRect().width > 0), { timeout: 40000 });
+}
+
+async function startStoredLoopRun(workflow, workflowName) {
+  const model = clone(workflow);
+  model.name = `/systest/${runId}/${workflowName}.cwf`;
+  const started = await fetch(`${API}/api/v1/workflow`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(model),
+  });
+  const startedBody = await started.json();
+  if (!started.ok || !startedBody.workflowId) {
+    throw new Error(`stored-viewer workflow start failed: ${started.status} ${JSON.stringify(startedBody)}`);
+  }
+
+  const deadline = Date.now() + 120000;
+  while (Date.now() < deadline) {
+    const response = await fetch(`${API}/api/v1/workflow-runs/${encodeURIComponent(startedBody.workflowId)}`);
+    const run = await response.json();
+    const loopData = run.data?.workflowSnapshot?.nodes?.find((node) => node.id === 'L')?.data;
+    if (response.ok && ['FINISHED', 'FAILED', 'CANCELLED', 'TERMINATED'].includes(run.status)
+      && loopData?.iterationCount === 40 && loopData?.maxIterations === 40) {
+      return { workflowId: startedBody.workflowId, loopData };
+    }
+    await sleep(500);
+  }
+  throw new Error(`stored-viewer workflow ${startedBody.workflowId} did not reach a terminal snapshot`);
 }
 
 async function scenarioRunView() {
@@ -364,10 +446,24 @@ async function scenarioRunView() {
   record('Loop', 'run viewer: the expanded loop box still contains its member (member rect inside loop rect)', !!bx.loop && !!bx.member && bx.member.x >= bx.loop.x - 2 && bx.member.y >= bx.loop.y - 2 && bx.member.x + bx.member.w <= bx.loop.x + bx.loop.w + 2 && bx.member.y + bx.member.h <= bx.loop.y + bx.loop.h + 2, JSON.stringify(bx));
   // long loop: try to catch the running state (Iteration k of N)
   const w40 = build(`vars["${prefix}.executionStatus"] == "SUCCESS"`, { maxIterations: 40, onLimit: 'stop-with-warning', check: 'after' });
-  globalThis.__shotRunning = false;
   r = await runAndView('run40.cwf', w40, '90b-run-40-iterations'); errs.push(...r.errs);
-  record('Loop', 'run viewer: running state "Iteration <k> of 40" is visible while a 40-iteration loop runs (polled every 0.4 s)', r.seen.some((t) => /Iteration \d+ of 40/i.test(t)), JSON.stringify(r.seen.map((t) => t.replace(/conditionalSplitterNode_m1\.\w+ = \S+ ?/g, '').slice(0, 120))));
+  const liveCounts = r.seen.map((label) => Number(label.match(/^Iteration (\d+) of 40$/)?.[1])).filter(Number.isFinite);
+  record('AC-6', 'live viewer: structured count label changes across iterations before terminal status (count selector only)', liveCounts.length >= 2 && new Set(liveCounts).size >= 2 && liveCounts.some((count) => count < 40), JSON.stringify({ labels: r.seen, counts: liveCounts }));
+  record('AC-6', 'live viewer: terminal count label uses the final structured count and maximum', r.info.iterationCountLabel === 'Iteration 40 of 40', JSON.stringify(r.info.iterationCountLabel));
   record('Loop', 'a long (40-iteration) run reaches its final status in the live viewer (needs the streaming proxy): Warning + "Stopped at the limit of 40 iterations"', /Warning/.test(r.info.loopText || '') && /limit of 40 iterations/.test(r.info.loopText || ''), JSON.stringify((r.info.loopText || '').slice(-90)));
+  const storedWorkflowName = 'loop-structured-stored';
+  const storedRun = await startStoredLoopRun(w40, storedWorkflowName);
+  const storedLoopData = storedRun.loopData;
+  record('AC-6', 'stored run snapshot: loop has structured iterationCount=40 and maxIterations=40', storedLoopData?.iterationCount === 40 && storedLoopData?.maxIterations === 40, JSON.stringify({ iterationCount: storedLoopData?.iterationCount, maxIterations: storedLoopData?.maxIterations }));
+  // The Runs tree renders only the rows in view and a stack that ran the suites before has many folders: use a tall viewport.
+  const { browser: storedBrowser, page: storedPage, errs: storedErrors } = await launch({ height: 2000 });
+  errs.push(...storedErrors);
+  try {
+    await openStoredLoopRun(storedPage, storedWorkflowName);
+    const storedCountLabel = await storedPage.$eval('.react-flow__node[data-id="L"] [data-testid="loop-iteration-count"]', (element) => element.innerText.trim());
+    await shot(storedPage, '90c-run-stored-40-iterations');
+    record('AC-6', 'stored run viewer: displayed count matches structured snapshot values (no progress-message parsing)', storedCountLabel === `Iteration ${storedLoopData?.iterationCount} of ${storedLoopData?.maxIterations}`, JSON.stringify({ label: storedCountLabel, iterationCount: storedLoopData?.iterationCount, maxIterations: storedLoopData?.maxIterations }));
+  } finally { await storedBrowser.close(); }
   // 1 iteration: condition false after iteration 1
   const w1 = build(`vars["${prefix}.executionStatus"] != "SUCCESS"`, { maxIterations: 5, check: 'after' });
   r = await runAndView('run1.cwf', w1, '91-run-1-iteration'); errs.push(...r.errs);
@@ -391,21 +487,21 @@ const mkTable = (id, pos, parent) => { const m = clone(tableTpl); m.id = id; m.p
 const edge = (a, ah, b, bh) => ({ type: 'BaseEdge', source: a, sourceHandle: ah, target: b, targetHandle: bh, id: `reactflow__edge-${a}${ah}-${b}${bh}` });
 /** seed -> [L: m1 -> m2 -> m3] -> after */
 const buildRich = (collapsed) => ({
-  id: 'wf-rich-' + runId, name: 'x.cwf', active: false,
+  version: WORKFLOW_SUPPORTED_VERSION_MAX, name: 'x.cwf', active: false,
   nodes: [mkLoop('L', { x: 400, y: 80 }, 1100, 330, { title: 'Fetch until done', condition: 'vars["hasMore"] == true', maxIterations: 50 }, null, collapsed),
     mkTable('seed', { x: 40, y: 180 }), mkSplit('m1', { x: 40, y: 110 }, 'L'), mkSplit('m2', { x: 380, y: 110 }, 'L'), mkSplit('m3', { x: 720, y: 110 }, 'L'), mkSplit('after', { x: 1620, y: 180 })],
   edges: [edge('seed', 'data', 'm1', 'data'), edge('m1', 'high', 'm2', 'data'), edge('m2', 'high', 'm3', 'data'), edge('m3', 'high', 'after', 'data')],
 });
 /** nested: N1[ pick, N2[ u -> c ] ] ; pick -> u crosses the inner boundary */
 const buildNested = () => ({
-  id: 'wf-nest-' + runId, name: 'x.cwf', active: false,
+  version: WORKFLOW_SUPPORTED_VERSION_MAX, name: 'x.cwf', active: false,
   nodes: [mkLoop('N1', { x: 60, y: 40 }, 1500, 520, { title: 'Per region', condition: 'vars["regionsLeft"] > 0', maxIterations: 20 }, null),
     mkLoop('N2', { x: 520, y: 140 }, 900, 330, { title: 'Retry upload', condition: 'vars["ok"] == false', maxIterations: 5 }, 'N1'),
     mkTable('pick', { x: 40, y: 200 }, 'N1'), mkSplit('u', { x: 40, y: 110 }, 'N2'), mkSplit('c', { x: 450, y: 110 }, 'N2')],
   edges: [edge('pick', 'data', 'u', 'data'), edge('u', 'high', 'c', 'data')],
 });
 const buildTripleNested = () => ({
-  id: 'wf-nest3-' + runId, name: 'x.cwf', active: false,
+  version: WORKFLOW_SUPPORTED_VERSION_MAX, name: 'x.cwf', active: false,
   nodes: [
     mkLoop('N1', { x: 60, y: 40 }, 1500, 1000, { title: 'Outer loop', condition: 'vars["outer"] == true', maxIterations: 20 }, null),
     mkLoop('N2', { x: 140, y: 120 }, 1200, 760, { title: 'Middle loop', condition: 'vars["middle"] == true', maxIterations: 10 }, 'N1'),
@@ -420,7 +516,7 @@ const buildStatusContrast = () => {
   // CreateTableNodeModel + "seed" -> createTableNode_seed; ConditionalSplitterNodeModel + "m1" -> conditionalSplitterNode_m1.
   const condition = `vars["conditionalSplitterNode_m1.endTimestamp"] < vars["createTableNode_seed.startTimestamp"] + ${STATUS_CONTRAST_THRESHOLD_MS}`;
   const workflow = {
-    id: 'wf-status-contrast-' + runId, name: 'status-contrast.cwf', active: false,
+    version: WORKFLOW_SUPPORTED_VERSION_MAX, name: 'status-contrast.cwf', active: false,
     nodes: [
       mkLoop('outer', { x: 400, y: 80 }, 1450, 760, {
         title: 'Outer status contrast', condition, maxIterations: 300, onLimit: 'fail', check: 'after',

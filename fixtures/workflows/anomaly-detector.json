@@ -1,5 +1,5 @@
 {
-    "id": "90dda1cf474d2a17c80eaa9d7a1f44562aae59e282a2cb15810229096c14f576",
+    "version": 1,
     "name": "/home/node/example-workflows/AnomalyDetector.cwf",
     "active": false,
     "nodes": [

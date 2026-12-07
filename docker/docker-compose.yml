@@ -395,7 +395,7 @@ services:
       - temporal-network
     restart: unless-stopped
   continuum-feature-cheminformatics:
-    image: projectcontinuum/continuum-feature-cheminformatics:0.0.7
+    image: projectcontinuum/continuum-feature-cheminformatics:0.0.8
     container_name: continuum-feature-cheminformatics
     environment:
       CONTINUUM_KAFKA_MAIN_BROKER_LIST: PLAINTEXT://kafka:19092

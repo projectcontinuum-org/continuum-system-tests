@@ -30,8 +30,12 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 fs.mkdirSync(SHOT_DIR, { recursive: true });
 
 export const results = [];
-/** Test switches read by the platform proxy: failValidate makes `*validat*` calls answer 503 (simulates an unreachable validation service). */
-export const flags = { failValidate: false };
+/**
+ * Test switches read by the platform proxy: failValidate makes `*validat*` calls answer 503 (simulates an unreachable validation service);
+ * failRunReads makes `GET /workflow-runs/<id>` (one run record, not the list) answer 503 (simulates an unreadable run record);
+ * failTerminate makes `POST /workflow/<id>/terminate` answer 404 "Workflow not found" (simulates a run the platform no longer knows).
+ */
+export const flags = { failValidate: false, failRunReads: false, failTerminate: false };
 export function record(ac, name, ok, detail = '') {
   results.push({ ac, name, ok, detail });
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${ac}  ${name}${detail ? '  -- ' + detail : ''}`);
@@ -43,9 +47,11 @@ const sessionErrors = [];
 /**
  * Start a headless browser with the platform proxy. Console errors, uncaught page errors and HTTP 4xx/5xx responses are
  * collected in `errs` and in the scenario's error check. `allow` lists patterns for errors this browser provokes on purpose.
+ * `height` is the viewport height in css px: the Workflow Runs tree renders only the rows in view, so scenarios that count rows
+ * in a long tree ask for a tall viewport.
  */
-export async function launch({ allow = [] } = {}) {
-  const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'], defaultViewport: { width: 1700, height: 1000 } });
+export async function launch({ allow = [], height = 1000 } = {}) {
+  const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'], defaultViewport: { width: 1700, height } });
   const page = await browser.newPage();
   const errs = [];
   const note = (msg) => { errs.push(msg); sessionErrors.push({ msg, allow }); };
@@ -66,6 +72,12 @@ export async function launch({ allow = [] } = {}) {
   page.on('request', async (req) => {
     const u = new URL(req.url());
     if (flags.failValidate && u.pathname.startsWith('/api-server/') && /validat/i.test(u.pathname)) {
+      return req.respond({ status: 503, body: 'unavailable' });
+    }
+    if (flags.failTerminate && req.method() === 'POST' && /^\/api-server\/api\/v1\/workflow\/[^/]+\/terminate$/.test(u.pathname)) {
+      return req.respond({ status: 404, contentType: 'application/json', body: JSON.stringify({ title: 'Not Found', status: 404, detail: 'Workflow not found', instance: u.pathname.replace('/api-server', '') }) });
+    }
+    if (flags.failRunReads && req.method() === 'GET' && /^\/api-server\/api\/v1\/workflow-runs\/[^/]+$/.test(u.pathname)) {
       return req.respond({ status: 503, body: 'unavailable' });
     }
     if (process.env.PASSTHROUGH) return req.continue();
@@ -299,4 +311,106 @@ export async function openFile(page, file) {
   await sleep(3500);
   await page.waitForSelector('.react-flow', { timeout: 30000 });
   await sleep(1500);
+}
+
+// ------------------------------------------------------------------------------------------------ Workflow Runs tree
+
+/** Caption of the Workflow Runs tree group that holds runs without a schedule, which includes the runs of deleted schedules. */
+export const MANUAL_GROUP_LABEL = '(manual / deleted schedules)';
+
+/** Poll `fn` until it returns something truthy or `timeoutMs` has passed; returns the last value either way. */
+export async function waitFor(fn, timeoutMs, stepMs = 300) {
+  const end = Date.now() + timeoutMs;
+  for (;;) { const v = await fn(); if (v || Date.now() > end) return v; await sleep(stepMs); }
+}
+
+/** The captions of the tree rows that are on screen, in DOM order. */
+export const visibleRows = (page) => page.evaluate(() => [...document.querySelectorAll('.theia-TreeNode')].filter((e) => e.getBoundingClientRect().width > 0).map((e) => e.innerText.replace(/\s+/g, ' ').trim()));
+
+/** Click (or double-click) the tree row with exactly this caption. A click on an expandable row expands it. */
+export async function clickRow(page, caption, { double = false } = {}) {
+  await page.waitForFunction((t) => [...document.querySelectorAll('.theia-TreeNode')].some((e) => e.getBoundingClientRect().width > 0 && e.innerText.replace(/\s+/g, ' ').trim() === t), { timeout: 30000 }, caption);
+  const h = await page.evaluateHandle((t) => [...document.querySelectorAll('.theia-TreeNode')].find((e) => e.getBoundingClientRect().width > 0 && e.innerText.replace(/\s+/g, ' ').trim() === t), caption);
+  // A stack that has run many suites lists more folders than fit on screen: scroll the row into view, or the click lands outside the panel.
+  await h.asElement().evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await sleep(300);
+  const bx = await h.asElement().boundingBox();
+  await page.mouse.click(bx.x + 60, bx.y + bx.height / 2, double ? { count: 2 } : {});
+  await sleep(1500);
+}
+
+/** Run rows are labelled with a locale date and time, e.g. "1 Dec 2026, 22:08:00" or "Dec 1, 2026, 10:08:00 PM". */
+export const RUN_ROW = /\d{1,2}:\d{2}:\d{2}/;
+
+/**
+ * A fresh browser profile opens the workbench's default workspace with Theia's workspace-trust dialog, a modal that swallows every
+ * click until it is answered. Click "Yes, I trust the authors" when it shows up (it appears a moment after the shell); nothing
+ * happens when there is no dialog.
+ */
+export async function trustWorkspace(page) {
+  const answered = await waitFor(() => page.evaluate(() => {
+    const button = [...document.querySelectorAll('button')].find((x) => x.innerText.includes('Yes, I trust'));
+    button?.click();
+    return !!button;
+  }), 8000, 500);
+  if (answered) await sleep(1500);
+}
+
+/** Open the Workflow Runs side panel once the shell is up (Theia needs a while after networkidle). */
+export async function showRunsPanel(page) {
+  await page.waitForFunction(() => [...document.querySelectorAll('.lm-TabBar-tab')].some((e) => e.querySelector('.lm-TabBar-tabLabel')?.innerText.trim() === 'Workflow Runs' && e.getBoundingClientRect().width > 0), { timeout: 90000 });
+  await trustWorkspace(page);
+  await sleep(1500);
+  await openSideTab(page, 'Node Explorer'); await sleep(1500);
+  await openSideTab(page, 'Workflow Runs'); await sleep(2500);
+}
+
+/** Click the first collapsed tree row with exactly this caption (expands it). Returns false when there is none. */
+export async function expandCollapsedRow(page, caption) {
+  const at = await page.evaluate((t) => {
+    const row = [...document.querySelectorAll('.theia-TreeNode')].find((e) => e.getBoundingClientRect().width > 0
+      && e.querySelector('.theia-ExpansionToggle.theia-mod-collapsed') && e.innerText.replace(/\s+/g, ' ').trim() === t);
+    const r = row?.getBoundingClientRect();
+    return r ? { x: r.x + 60, y: r.y + r.height / 2 } : null;
+  }, caption);
+  if (!at) return false;
+  await page.mouse.click(at.x, at.y);
+  await sleep(1500);
+  return true;
+}
+
+/** Scroll the tree that holds the visible tree rows to its end; returns false when it was already there (or nothing scrolls). */
+export async function scrollTreeToEnd(page) {
+  const moved = await page.evaluate(() => {
+    let e = [...document.querySelectorAll('.theia-TreeNode')].find((n) => n.getBoundingClientRect().width > 0); // the Runs tree: other panels hold hidden trees
+    while (e && !(e.scrollHeight > e.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement;
+    if (!e || e.scrollTop + e.clientHeight >= e.scrollHeight - 2) return false;
+    e.scrollTop = e.scrollHeight;
+    return true;
+  });
+  if (moved) await sleep(800);
+  return moved;
+}
+
+/**
+ * Expand the folder of /systest/<runId>/ in the Workflow Runs tree. The tree merges a folder chain with one child into one
+ * row ("systest/<runId>") but shows "systest" alone once other runs share it. The workflow list is paged (50 workflows by
+ * default) and a stack that has run many suites holds more than that, so the folder may be on a later page: while it is not on
+ * screen, collapsed "systest" rows are expanded and the top-level "Load more..." is clicked. Each page's folder tree is merged
+ * separately, so a folder can show up twice (see the Workflow Runs tree): every collapsed "systest" row is tried.
+ */
+export async function expandRunFolder(page, runId) {
+  const chain = `systest/${runId}`;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const rows = await waitFor(async () => { const r = await visibleRows(page); return r.length && r; }, 30000) || [];
+    if (rows.includes(chain)) { await clickRow(page, chain); return; }
+    if (rows.includes(runId)) { await clickRow(page, runId); return; }
+    if (await expandCollapsedRow(page, 'systest')) continue;
+    if (rows.includes('Load more...')) { await clickRow(page, 'Load more...'); continue; }
+    // The tree only renders the rows in (and near) view: with many pages loaded the "Load more..." row at the bottom is not in the DOM
+    // until the tree is scrolled down to it.
+    if (await scrollTreeToEnd(page)) continue;
+    throw new Error(`Workflow Runs tree has no row for ${chain}: ${JSON.stringify(rows)}`);
+  }
+  throw new Error(`Workflow Runs tree: gave up looking for ${chain}`);
 }

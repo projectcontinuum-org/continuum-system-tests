@@ -15,6 +15,7 @@
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
+import { WORKFLOW_SUPPORTED_VERSION_MAX } from '../../lib/util.js';
 import { launch, record, shot, sleep, makeWorkspace, removeWorkspace, workbenchPath, openWorkflow, openSideTab, setTheme, runScenarios, finishSuite, API, WORKBENCH_URL, SHOT_DIR } from './lib.mjs';
 
 const runId = Date.now().toString(36);
@@ -139,7 +140,7 @@ const mkSplit = (id, pos, parent, props) => { const m = clone(splitTpl); m.id = 
 const mkTable = (id, pos, parent, json) => { const m = clone(tableTpl); m.id = id; m.position = pos; delete m.parentId; if (parent) m.parentId = parent; m.extent = undefined; m.data.properties = { jsonArrayString: json ?? '[{"id":1,"value":10},{"id":2,"value":20}]' }; return m; };
 const edge = (a, ah, b, bh) => ({ type: 'BaseEdge', source: a, sourceHandle: ah, target: b, targetHandle: bh, id: `reactflow__edge-${a}${ah}-${b}${bh}` });
 const write = (name, wf) => { fs.writeFileSync(path.join(ws, name), JSON.stringify(wf)); };
-const wf = (nodes, edges) => ({ id: 'wf-' + runId, name: 'x.cwf', active: false, nodes, edges });
+const wf = (nodes, edges) => ({ version: WORKFLOW_SUPPORTED_VERSION_MAX, name: 'x.cwf', active: false, nodes, edges });
 
 /** seed -> pick(plain) ; three nested loops N1 > N2 > N3 with a member in each and an in-loop edge. */
 const buildNested = () => wf([
