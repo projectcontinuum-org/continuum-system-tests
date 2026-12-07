@@ -30,8 +30,12 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 fs.mkdirSync(SHOT_DIR, { recursive: true });
 
 export const results = [];
-/** Test switches read by the platform proxy: failValidate makes `*validat*` calls answer 503 (simulates an unreachable validation service). */
-export const flags = { failValidate: false };
+/**
+ * Test switches read by the platform proxy: failValidate makes `*validat*` calls answer 503 (simulates an unreachable validation service);
+ * failRunReads makes `GET /workflow-runs/<id>` (one run record, not the list) answer 503 (simulates an unreadable run record);
+ * failTerminate makes `POST /workflow/<id>/terminate` answer 404 "Workflow not found" (simulates a run the platform no longer knows).
+ */
+export const flags = { failValidate: false, failRunReads: false, failTerminate: false };
 export function record(ac, name, ok, detail = '') {
   results.push({ ac, name, ok, detail });
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${ac}  ${name}${detail ? '  -- ' + detail : ''}`);
@@ -68,6 +72,12 @@ export async function launch({ allow = [], height = 1000 } = {}) {
   page.on('request', async (req) => {
     const u = new URL(req.url());
     if (flags.failValidate && u.pathname.startsWith('/api-server/') && /validat/i.test(u.pathname)) {
+      return req.respond({ status: 503, body: 'unavailable' });
+    }
+    if (flags.failTerminate && req.method() === 'POST' && /^\/api-server\/api\/v1\/workflow\/[^/]+\/terminate$/.test(u.pathname)) {
+      return req.respond({ status: 404, contentType: 'application/json', body: JSON.stringify({ title: 'Not Found', status: 404, detail: 'Workflow not found', instance: u.pathname.replace('/api-server', '') }) });
+    }
+    if (flags.failRunReads && req.method() === 'GET' && /^\/api-server\/api\/v1\/workflow-runs\/[^/]+$/.test(u.pathname)) {
       return req.respond({ status: 503, body: 'unavailable' });
     }
     if (process.env.PASSTHROUGH) return req.continue();
