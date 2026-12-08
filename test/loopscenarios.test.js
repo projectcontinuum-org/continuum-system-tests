@@ -21,6 +21,7 @@ import {
   oneLongCallCondition,
   oneLongCallLoop,
   setSharedScript,
+  seedVariableLoop,
   selfStarvingLoops,
   slowConditionLoop,
   threeIterationLoop,
@@ -112,7 +113,7 @@ test('every scenario uses node ids that follow the node id rule ^[A-Za-z0-9_]{1,
   const rule = /^[A-Za-z0-9_]{1,64}$/;
   const builders = [threeIterationLoop, beforeTwoIterationsLoop, memberFailsInIteration2Loop, (b) => nonBooleanInIteration2Loop(b, 'fail'),
     carriedOverridesOutsideLoop, laterMemberWinsLoop, emptyLoops, unconnectedMemberLoop, slowConditionLoop, oneLongCallLoop, cheapLimitLoop,
-    selfStarvingLoops, failingNodeWithoutLoop];
+    seedVariableLoop, selfStarvingLoops, failingNodeWithoutLoop];
   for (const build of builders) {
     const wf = build(base);
     for (const node of wf.nodes) {
@@ -173,6 +174,24 @@ test('the shared-thread scenario: a thread-holding one-call loop and a cheap loo
   assert.equal(n.L.data.properties.condition, 'vars["anomalyDetectorZScoreNode_score.executionStatus"] == "SUCCESS"');
   assert.deepEqual(cheap.edges.map((e) => `${e.source}>${e.target}`), ['seed>score', 'score>after']);
   assert.equal(byId(cheapLimitLoop(base, 200)).L.data.properties.maxIterations, 200);
+});
+
+test('the seed-variable loop reads a flow variable only seed sets, before the first iteration, and has the nodes and edges of the cheap loop', () => {
+  const wf = seedVariableLoop(base);
+  const n = byId(wf);
+  const cheap = cheapLimitLoop(base, 1);
+  assert.equal(n.L.type, 'Loop');
+  assert.equal(n.score.parentId, 'L');
+  assert.equal(n.after.parentId, undefined);
+  assert.equal(n.L.data.properties.check, 'before');
+  assert.equal(n.L.data.properties.maxIterations, 1);
+  assert.equal(n.L.data.properties.onLimit, 'stop-with-warning');
+  assert.equal(n.L.data.properties.condition, 'vars["createTableNode_seed.executionStatus"] == "SUCCESS"');
+  assert.deepEqual(conditionVariableNames(n.L.data.properties.condition), ['createTableNode_seed.executionStatus']);
+  // the same node ids, parents and edges as the cheap loop: a stored seed output of one is a valid cached output of the other
+  assert.deepEqual(wf.nodes.map((node) => [node.id, node.parentId]), cheap.nodes.map((node) => [node.id, node.parentId]));
+  assert.deepEqual(wf.edges.map((e) => `${e.source}>${e.target}`), cheap.edges.map((e) => `${e.source}>${e.target}`));
+  assert.deepEqual(n.seed.data.properties, byId(cheap).seed.data.properties);
 });
 
 test('the self-starving run: one more check: before one-call loop than there are evaluation threads, all fed by seed', () => {
