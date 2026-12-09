@@ -18,11 +18,12 @@
 //            no "Run whole workflow" action; the editor stays unlocked. Play on a source node starts a partial run with an empty
 //            nodeToOutputsMap. The Run button still starts the full run ("Workflow started successfully" + "Open Viewer", no lock).
 //   play     Play seed, then a, then b: the request carries exactly the ancestors' outputs; the run panel and the lock show while it
-//            runs (Run and Play disabled), nodes outside the run end "Not requested", statuses stay after the unlock and after an edit,
+//            runs (Run and Play disabled), nodes outside the run show no status (plain look), statuses stay after the unlock and after an edit,
 //            the document is never dirtied by a run, the saved .cwf carries no run state.
 //   lock     while a slow run is active every edit path is refused (drag, key delete, context-menu delete, cut, paste, undo, adding a
 //            node from the Node Explorer, connecting, loop collapse), the node dialog opens read-only, Stop is shown.
-//   stale    editing an ancestor keeps the statuses but blocks Play below it (no request); only moving a node keeps the results usable.
+//   stale    settings of a node holding a result are read-only (notice, Reset, Save disabled); resetting it (dialog Reset) clears it and everything
+//            after it, so the next Play sends no cache for them; only moving a node keeps the results usable.
 //   stop     Stop on a slow run ends it (Cancelled) and unlocks; Terminate is offered while CANCELLING when the platform reports it.
 //   stopfail a cancel the platform refuses leaves the editor locked, with Stop enabled again and an error toast (no dead end).
 //   loop     Play on a loop member: tooltip says the whole loop runs, the loop runs once as a unit with seed reused, iteration status shows;
@@ -240,6 +241,8 @@ async function startClean(page) {
 /** The last partial-run request the editor sent after `count` earlier posts. */
 const lastPartial = (ctx) => partialPosts(ctx).at(-1)?.body;
 const AC = (n, name, ok, detail) => record(`check-${n}`, name, !!ok, detail);
+/** A node the run did not request shows NO status (the plain look since round 13): nodeState exists and carries no node-status class. */
+const plainNode = (s) => !!s && (s.status === null || s.status === undefined || s.status === 'configured');
 const evidence = (ctx, name) => shot(ctx.page, `partial-editor-${name}`);
 
 // ------------------------------------------------------------------------------------------------ scenarios
@@ -290,7 +293,7 @@ async function playScenario() {
     AC(13, 'Play adds no edit to the file (a dirty marker from selecting the node is accepted; the saved file is checked below)', true, `clean at open: ${cleanAtOpen}, dirty after Play: ${dirtyAfterPlay}`);
     const seedRun = ctx.runIds[0];
     AC(4, 'seed shows Success after its run', (await nodeState(page, 'seed'))?.status === 'success', JSON.stringify(await nodeState(page, 'seed')));
-    AC(4, 'nodes outside the first run show Not requested', (await nodeState(page, 'a'))?.status === 'not_requested' && (await nodeState(page, 'x'))?.status === 'not_requested', JSON.stringify([await nodeState(page, 'a'), await nodeState(page, 'x')]));
+    AC(4, 'nodes outside the first run show no status (plain look, no "Not requested" caption)', plainNode(await nodeState(page, 'a')) && plainNode(await nodeState(page, 'x')), JSON.stringify([await nodeState(page, 'a'), await nodeState(page, 'x')]));
 
     await playAndWait(ctx, 'a');
     const second = partialPosts(ctx)[1]?.body;
@@ -313,7 +316,7 @@ async function playScenario() {
     AC(4, 'overall status reaches a final value (from live updates) and the panel goes away', statuses.length > 0 && !(await runPanelShown(page)), statuses.join(','));
     await sleep(500);
     AC(5, 'editor unlocked on the final status: Play enabled again', (await isDisabled(page, 'play', 'c')) === false);
-    AC(5, 'statuses stay: b Success, c and x Not requested', (await nodeState(page, 'b'))?.status === 'success' && (await nodeState(page, 'c'))?.status === 'not_requested' && (await nodeState(page, 'x'))?.status === 'not_requested',
+    AC(5, 'statuses stay: b Success, c and x show no status (not requested)', (await nodeState(page, 'b'))?.status === 'success' && plainNode(await nodeState(page, 'c')) && plainNode(await nodeState(page, 'x')),
       JSON.stringify(['b', 'c', 'x'].map((i) => null)) + ' ' + JSON.stringify([await nodeState(page, 'b'), await nodeState(page, 'c')]));
     const third = partialPosts(ctx)[2]?.body;
     AC(1, 'Play b: request carries exactly seed and a', third && Object.keys(third.nodeToOutputsMap).sort().join() === 'a,seed', JSON.stringify(Object.keys(third?.nodeToOutputsMap ?? {})));
@@ -434,6 +437,14 @@ async function stale() {
     // edit seed's property via dialog
     const sb = await nodeBox(page, 'seed');
     await page.mouse.click(sb.cx, sb.cy, { count: 2 }); await sleep(1800);
+    // seed holds a result: its settings are read-only (notice, Save disabled) until it is reset (round 13).
+    const ro = await page.evaluate(() => ({
+      notice: !!document.querySelector('[data-testid="node-dialog-readonly-notice"]'),
+      reset: !!document.querySelector('[data-testid="node-dialog-reset-button"]'),
+      saveDisabled: [...document.querySelectorAll('.MuiDialog-root button')].some((b) => /save changes/i.test(b.innerText) && b.disabled),
+    }));
+    AC(8, 'settings of a node holding a result are read-only: notice and Reset shown, Save disabled', ro.notice && ro.reset && ro.saveDisabled, JSON.stringify(ro));
+    await page.evaluate(() => document.querySelector('[data-testid="node-dialog-reset-button"]')?.click()); await sleep(800);
     // The Create Table rows are a code editor (Monaco): replace its content and press Save changes.
     const editor = await page.$('.MuiDialog-root .monaco-editor .view-lines');
     let edited = 'no code editor in the dialog';
@@ -447,7 +458,7 @@ async function stale() {
     }
     await page.keyboard.press('Escape'); await sleep(500);
     AC(8, 'edited seed property (precondition)', edited === 'ok', edited);
-    AC(5, 'editing keeps every status on the canvas', (await nodeState(page, 'a'))?.status === 'success' && (await nodeState(page, 'seed')) !== null);
+    AC(5, 'resetting seed to edit it clears it and everything after it (a shows no status); the earlier statuses are not kept', plainNode(await nodeState(page, 'a')) && plainNode(await nodeState(page, 'seed')), JSON.stringify([await nodeState(page, 'seed'), await nodeState(page, 'a')]));
     const before = ctx.posts.length;
     await play(ctx, 'c'); await sleep(1500);
     const t = await toasts(page);
@@ -548,7 +559,7 @@ async function loop() {
     AC(15, 'Play on the member runs the whole loop as a unit with seed reused and nothing from inside the loop sent', req.nodeToOutputsMap && Object.keys(req.nodeToOutputsMap).join() === 'seed', JSON.stringify({ target: req.targetNodeId, keys: Object.keys(req.nodeToOutputsMap ?? {}) }));
     AC(15, 'iteration status shows on the loop', iterSeen || /iteration/i.test((await nodeState(page, 'L'))?.text ?? ''), (await nodeState(page, 'L'))?.text ?? '');
     await evidence(ctx, 'loop-ended');
-    AC(15, 'the loop and its member have a final status; after is Not requested', /Warning|Success/.test((await nodeState(page, 'L'))?.text ?? '') && (await nodeState(page, 'after'))?.status === 'not_requested', JSON.stringify([await nodeState(page, 'L'), await nodeState(page, 'score'), await nodeState(page, 'after')]));
+    AC(15, 'the loop and its member have a final status; after shows no status (not requested)', /Warning|Success/.test((await nodeState(page, 'L'))?.text ?? '') && plainNode(await nodeState(page, 'after')), JSON.stringify([await nodeState(page, 'L'), await nodeState(page, 'score'), await nodeState(page, 'after')]));
   } finally { await close(ctx); }
 }
 
@@ -569,7 +580,7 @@ async function warning() {
     const req = partialPosts(ctx).at(-1)?.body;
     await evidence(ctx, 'warning-after');
     AC(21, 'Play below the warning loop is sent (not refused client-side)', ctx.posts.length === n0 + 1 && req?.targetNodeId === 'after', t.at(-1) ?? '');
-    AC(21, 'a loop in front of the target is never reused: no loop or member key in the request, only seed', !!req && Object.keys(req.nodeToOutputsMap).join() === 'seed', JSON.stringify(Object.keys(req?.nodeToOutputsMap ?? {})));
+    AC(21, 'a fully cached loop in front of the target is reused (round 12): the request carries seed and the loop member score, nothing of after', !!req && ['seed', 'score'].every((k) => k in req.nodeToOutputsMap) && !('after' in req.nodeToOutputsMap), JSON.stringify(Object.keys(req?.nodeToOutputsMap ?? {})));
     AC(21, 'the platform accepted it (no 400 toast)', !t.some((x) => /Could not start the partial run|Invalid workflow/.test(x)), t.at(-1) ?? '');
     await waitUnlocked(ctx);
     AC(21, 'after ends Success', (await nodeState(page, 'after'))?.status === 'success', JSON.stringify(await nodeState(page, 'after')));
@@ -935,7 +946,7 @@ async function parents() {
     AC(8, 'Play on c with unrun parents sends an empty cache and targets c', !!req && req.targetNodeId === 'c' && Object.keys(req.nodeToOutputsMap ?? {}).length === 0, JSON.stringify({ target: req?.targetNodeId, keys: Object.keys(req?.nodeToOutputsMap ?? {}) }));
     AC(4, 'live statuses are shown while the run goes (a transient scheduled/busy status is seen on the nodes that were not yet run before they end Success)', Object.values(seen).some((set) => [...set].some((x) => x !== 'success' && x !== 'idle')) && seen.b.size > 1, `${show(seen)} (the sampler starts after the click, so the first nodes may already be done)`);
     const final = Object.fromEntries(await Promise.all(['seed', 'a', 'b', 'c', 'x'].map(async (i) => [i, (await nodeState(page, i))?.status ?? null])));
-    AC(4, 'seed, a, b and c end Success; x was not requested', ['seed', 'a', 'b', 'c'].every((i) => final[i] === 'success') && final.x === 'not_requested', JSON.stringify(final));
+    AC(4, 'seed, a, b and c end Success; x was not requested (no status shown)', ['seed', 'a', 'b', 'c'].every((i) => final[i] === 'success') && final.x === null, JSON.stringify(final));
     AC(22, 'every node that ran now shows Reset and View outputs (not Play)', (await Promise.all(['seed', 'a', 'b', 'c'].map(async (i) => !!(await control(page, 'reset', i)) && !!(await control(page, 'outputs', i)) && (await control(page, 'play', i)) === null))).every(Boolean));
     AC(22, 'the node that did not run (x) still shows Play and no Reset', !!(await control(page, 'play', 'x')) && (await control(page, 'reset', 'x')) === null);
     // run again: Reset then Play
@@ -955,8 +966,11 @@ async function editViaDialog(ctx, id, text) {
   const { page } = ctx;
   const b = await nodeBox(page, id);
   await page.mouse.click(b.cx, b.cy, { count: 2 }); await sleep(1800);
-  const input = await page.$('.MuiDialog-root input[type="text"], .MuiDialog-root input[type="number"], .MuiDialog-root textarea');
   let how = 'no editable input in the dialog';
+  // A node holding a result is read-only until reset (round 13): use the dialog's own Reset first (it also clears everything downstream).
+  const resetBtn = await page.$('[data-testid="node-dialog-reset-button"]');
+  if (resetBtn) { await resetBtn.click(); await sleep(800); }
+  const input = await page.$('.MuiDialog-root input[type="text"], .MuiDialog-root input[type="number"], .MuiDialog-root textarea');
   if (input) {
     await input.click({ clickCount: 3 }); await sleep(200);
     await page.keyboard.down('Control'); await page.keyboard.press('KeyA'); await page.keyboard.up('Control');
@@ -1122,9 +1136,9 @@ async function loopfront() {
     }
     await waitUnlocked(ctx);
     const keys2 = Object.keys(partialPosts(ctx)[n0]?.body?.nodeToOutputsMap ?? {});
-    AC(15, 'Play below again: the loop re-runs; the request carries no loop, member or after key', partialPosts(ctx).length === n0 + 1 && !keys2.some((k) => ['L', 'score', 'second', 'after'].includes(k)), keys2.join(',') || '(empty)');
+    AC(15, 'Play below again: the loop is fully cached, so it is reused (round 12): the request carries its members and after, not below', partialPosts(ctx).length === n0 + 1 && ['seed', 'score', 'second', 'after'].every((k) => keys2.includes(k)) && !keys2.includes('below'), keys2.join(',') || '(empty)');
     AC(11, 'the untouched side branch (side) and seed keep their outputs during the whole run (no flicker)', outs.side.size === 1 && outs.side.has(true) && outs.seed.size === 1 && outs.seed.has(true), JSON.stringify({ side: [...outs.side], seed: [...outs.seed] }));
-    AC(11, 'after (cached below the loop) does not keep its old outputs while the run is active', outs.after.has(false), JSON.stringify([...outs.after]));
+    AC(11, 'after (reused cache entry, not executed again) keeps its outputs during the whole run', outs.after.size === 1 && outs.after.has(true), JSON.stringify([...outs.after]));
     const end = await snap(page, ids);
     await evidence(ctx, 'loopfront-rerun-done');
     AC(15, 'after the second run every node of the chain has a result again', ['seed', 'after', 'below', 'side'].every((i) => keep(end[i])) && end.L.reset, JSON.stringify(end));

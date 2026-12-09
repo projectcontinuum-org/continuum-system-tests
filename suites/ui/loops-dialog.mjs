@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { WORKFLOW_SUPPORTED_VERSION_MAX } from '../../lib/util.js';
-import { drag, API, WORKBENCH_URL, MANUAL_GROUP_LABEL, flags, launch, record, shot, sleep, makeWorkspace, removeWorkspace, openWorkflow, openSideTab, canvasNodes, zoomOut, dblclick, setTheme, runScenarios, finishSuite, widenLoop, FULL_HEADER_LOOP_WIDTH, expandRunFolder } from './lib.mjs';
+import { drag, API, WORKBENCH_URL, MANUAL_GROUP_LABEL, flags, launch, record, shot, sleep, makeWorkspace, removeWorkspace, openWorkflow, openSideTab, canvasNodes, zoomOut, dblclick, setTheme, runScenarios, finishSuite, widenLoop, FULL_HEADER_LOOP_WIDTH, expandRunFolder, unwrapCwf } from './lib.mjs';
 
 const runId = Date.now().toString(36);
 const ws = makeWorkspace(runId);
@@ -39,7 +39,7 @@ const write = (name, wf) => { fs.writeFileSync(path.join(ws, name), JSON.stringi
 const tids = (page) => page.evaluate(() => [...document.querySelectorAll('[data-testid]')].map((e) => e.dataset.testid).filter((t) => /loop-condition/.test(t)));
 const dlgText = (page) => page.evaluate(() => { const d = document.querySelector('[role="dialog"], .MuiDialog-root'); return d ? d.innerText.replace(/\s+/g, ' ').slice(0, 1200) : null; });
 const loopBox = async (page) => (await canvasNodes(page)).find((n) => n.type === 'Loop');
-const cond = (file) => JSON.parse(fs.readFileSync(file, 'utf8')).nodes.find((n) => n.type === 'Loop').data.properties.condition;
+const cond = (file) => unwrapCwf(JSON.parse(fs.readFileSync(file, 'utf8'))).nodes.find((n) => n.type === 'Loop').data.properties.condition;
 
 async function openDialog(page) {
   await page.waitForSelector('[data-testid="loop-settings-button"]', { timeout: 20000 });
@@ -683,7 +683,7 @@ async function scenarioDragOut() {
       await sleep(1500);
       const after = (await canvasNodes(page)).find((n) => n.id === 'm1'); console.log('DRAG', dir, JSON.stringify({ from: [M.cx, M.cy], to, afterCentre: after && [Math.round(after.cx), Math.round(after.cy)], loop: [L.x, L.y, L.w, L.h] }));
       await page.keyboard.down('Control'); await page.keyboard.press('KeyS'); await page.keyboard.up('Control'); await sleep(2000);
-      const c = JSON.parse(fs.readFileSync(path.join(ws, `do-${dir}.cwf`), 'utf8'));
+      const c = unwrapCwf(JSON.parse(fs.readFileSync(path.join(ws, `do-${dir}.cwf`), 'utf8')));
       const m = c.nodes.find((n) => n.id === 'm1'); const l = c.nodes.find((n) => n.id === 'L');
       await shot(page, `110-dragout-${dir}`);
       record('Loop', `after dropping, the un-parented member sits where it was dropped (within 30px) — direction ${dir}`, !!after && Math.hypot(after.cx - to.x, after.cy - to.y) < 30, JSON.stringify({ drop: [Math.round(to.x), Math.round(to.y)], landed: after && [Math.round(after.cx), Math.round(after.cy)] }));
@@ -737,7 +737,7 @@ async function scenarioCollapse() {
   try {
     await openWorkflow(page, ws, 'col.cwf');
     await sleep(2500);
-    const saved = async () => { await page.keyboard.down('Control'); await page.keyboard.press('KeyS'); await page.keyboard.up('Control'); await sleep(2000); return JSON.parse(fs.readFileSync(path.join(ws, 'col.cwf'), 'utf8')); };
+    const saved = async () => { await page.keyboard.down('Control'); await page.keyboard.press('KeyS'); await page.keyboard.up('Control'); await sleep(2000); return unwrapCwf(JSON.parse(fs.readFileSync(path.join(ws, 'col.cwf'), 'utf8'))); };
     const vis = () => page.evaluate(() => [...document.querySelectorAll('.react-flow__node')].filter((n) => n.getBoundingClientRect().width > 0 && getComputedStyle(n).visibility !== 'hidden').map((n) => n.dataset.id));
     await page.waitForSelector('[data-testid="loop-collapse-toggle"]'); await page.evaluate(() => document.querySelector('[data-testid="loop-collapse-toggle"]').click()); await sleep(1500);
     let c = await saved(); let v = await vis(); await shot(page, '111-collapse-toggle-collapsed');
@@ -783,7 +783,10 @@ async function scenarioMouse() {
     const spots = { 'header-empty': [0.55, 0.06], 'body-bottom-right': [0.85, 0.9], 'body-bottom-left': [0.1, 0.9], 'body-top-right': [0.9, 0.3], 'body-middle-left': [0.08, 0.6] };
     for (const [name, [fx, fy]] of Object.entries(spots)) {
       const Lb = await loopBox(page);
-      const x = Lb.x + Lb.w * fx, y = Lb.y + Lb.h * fy;
+      let x = Lb.x + Lb.w * fx, y = Lb.y + Lb.h * fy;
+      // A wire is painted above the Loop box and takes the double click (edge interaction); the seed -> member wire can cross a probe spot
+      // depending on where earlier steps left the seed, so step down (never out of the box) until the spot shows only the Loop.
+      for (let i = 0; i < 6 && await page.evaluate(([px, py]) => document.elementsFromPoint(px, py).some((e) => e.closest('.react-flow__edge')), [x, y]); i++) y = Math.min(y + 40, Lb.y + Lb.h - 30);
       await page.mouse.move(x, y); await page.mouse.click(x, y, { count: 2 }); await sleep(4000);
       const d = await hasDialog(page); await shot(page, `151-dblclick-loop-${name}`);
       record('Loop', `REAL double-click on the Loop ${name} opens the settings dialog`, d);
@@ -870,24 +873,26 @@ async function scenarioR5Resize() {
     console.log('RESIZE-CTRLS', JSON.stringify(ctrls));
     // cursor at probe points (distance in CSS px from the visible corner/edge, outside and inside)
     const probe = async (x, y) => page.evaluate(([x, y]) => { const el = document.elementFromPoint(x, y); return el ? { cls: String(el.className?.baseVal ?? el.className).slice(0, 60), cursor: getComputedStyle(el).cursor } : null; }, [x, y]);
-    const pts = { 'bottom-right +8 outside': [Lb.x + Lb.w + 8, Lb.y + Lb.h + 8], 'bottom-right 12 inside': [Lb.x + Lb.w - 12, Lb.y + Lb.h - 12], 'bottom-left 12 inside': [Lb.x + 12, Lb.y + Lb.h - 12], 'top-left 12 inside': [Lb.x + 12, Lb.y + 12], 'right edge 4 inside': [Lb.x + Lb.w - 4, Lb.y + Lb.h * 0.5], 'bottom edge 4 inside': [Lb.x + Lb.w * 0.5, Lb.y + Lb.h - 4], 'left edge 4 inside': [Lb.x + 4, Lb.y + Lb.h * 0.5], 'top edge 3 inside': [Lb.x + Lb.w * 0.3, Lb.y + 3] };
+    // The grab pads are 24 canvas px around each corner, so at the zoom of this scenario (zoomOut) they reach ~11 screen px inside the box: probe
+    // 8px inside (12px sat exactly on the pad's edge and failed on sub-pixel layout).
+    const pts = { 'bottom-right +8 outside': [Lb.x + Lb.w + 8, Lb.y + Lb.h + 8], 'bottom-right 8 inside': [Lb.x + Lb.w - 8, Lb.y + Lb.h - 8], 'bottom-left 8 inside': [Lb.x + 8, Lb.y + Lb.h - 8], 'top-left 8 inside': [Lb.x + 8, Lb.y + 8], 'right edge 4 inside': [Lb.x + Lb.w - 4, Lb.y + Lb.h * 0.5], 'bottom edge 4 inside': [Lb.x + Lb.w * 0.5, Lb.y + Lb.h - 4], 'left edge 4 inside': [Lb.x + 4, Lb.y + Lb.h * 0.5], 'top edge 3 inside': [Lb.x + Lb.w * 0.3, Lb.y + 3] };
     const cur = {};
     for (const [k, [x, y]] of Object.entries(pts)) { await page.mouse.move(x, y); await sleep(150); cur[k] = await probe(x, y); }
     console.log('CURSORS', JSON.stringify(cur, null, 1));
     const rs = (c) => /resize/.test(c?.cursor || '');
-    record('Loop', 'hovering 12px inside the bottom-right corner gives a resize cursor', rs(cur['bottom-right 12 inside']), JSON.stringify(cur['bottom-right 12 inside']));
-    record('Loop', 'hovering 12px inside the bottom-left corner gives a resize cursor', rs(cur['bottom-left 12 inside']), JSON.stringify(cur['bottom-left 12 inside']));
-    record('Loop', 'hovering 12px inside the top-left corner gives a resize cursor', rs(cur['top-left 12 inside']), JSON.stringify(cur['top-left 12 inside']));
+    record('Loop', 'hovering 8px inside the bottom-right corner gives a resize cursor', rs(cur['bottom-right 8 inside']), JSON.stringify(cur['bottom-right 8 inside']));
+    record('Loop', 'hovering 8px inside the bottom-left corner gives a resize cursor', rs(cur['bottom-left 8 inside']), JSON.stringify(cur['bottom-left 8 inside']));
+    record('Loop', 'hovering 8px inside the top-left corner gives a resize cursor', rs(cur['top-left 8 inside']), JSON.stringify(cur['top-left 8 inside']));
     record('Loop', 'hovering 4px inside the right edge gives a resize cursor', rs(cur['right edge 4 inside']), JSON.stringify(cur['right edge 4 inside']));
     record('Loop', 'hovering 4px inside the bottom edge gives a resize cursor', rs(cur['bottom edge 4 inside']), JSON.stringify(cur['bottom edge 4 inside']));
     // not overlapping gear / expand-collapse button
     const hit = await page.evaluate(() => ['loop-settings-button', 'loop-collapse-toggle'].map((t) => { const e = document.querySelector(`[data-testid="${t}"]`); const r = e.getBoundingClientRect(); const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return { t, ok: !!top?.closest(`[data-testid="${t}"]`), top: String(top?.className?.baseVal ?? top?.className).slice(0, 50) }; }));
     record('Loop', 'gear and collapse button receive the pointer (not covered by a resize grab area)', hit.every((h) => h.ok), JSON.stringify(hit));
-    // real drag of the bottom-right grab area (12px inside) enlarges the box
+    // real drag of the bottom-right grab area (8px inside) enlarges the box
     const w0 = Lb.w, h0 = Lb.h;
-    await page.mouse.move(Lb.x + Lb.w - 12, Lb.y + Lb.h - 12); await page.mouse.down(); await page.mouse.move(Lb.x + Lb.w + 20, Lb.y + Lb.h + 20, { steps: 6 }); await page.mouse.move(Lb.x + Lb.w + 80, Lb.y + Lb.h + 60, { steps: 8 }); await page.mouse.up(); await sleep(800);
+    await page.mouse.move(Lb.x + Lb.w - 8, Lb.y + Lb.h - 8); await page.mouse.down(); await page.mouse.move(Lb.x + Lb.w + 20, Lb.y + Lb.h + 20, { steps: 6 }); await page.mouse.move(Lb.x + Lb.w + 80, Lb.y + Lb.h + 60, { steps: 8 }); await page.mouse.up(); await sleep(800);
     const L2 = await loopBox(page); await shot(page, '162-resize-corner');
-    record('Loop', 'a real drag from 12px inside the corner resizes the box (grows by about the mouse delta)', L2.w > w0 + 60 && L2.h > h0 + 40, JSON.stringify({ before: [Math.round(w0), Math.round(h0)], after: [Math.round(L2.w), Math.round(L2.h)] }));
+    record('Loop', 'a real drag from 8px inside the corner resizes the box (grows by about the mouse delta)', L2.w > w0 + 60 && L2.h > h0 + 40, JSON.stringify({ before: [Math.round(w0), Math.round(h0)], after: [Math.round(L2.w), Math.round(L2.h)] }));
     // edge drag (right edge, 4px inside)
     await page.mouse.move(L2.x + L2.w - 4, L2.y + L2.h * 0.5); await page.mouse.down(); await page.mouse.move(L2.x + L2.w - 60, L2.y + L2.h * 0.5, { steps: 8 }); await page.mouse.up(); await sleep(800);
     const L3 = await loopBox(page);

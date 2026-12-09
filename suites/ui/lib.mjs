@@ -292,11 +292,16 @@ export async function saveWorkflow(page) {
   await sleep(2000);
 }
 
-/** Read the saved .cwf, waiting up to 8s for `pred` to hold. */
+/** The editor saves `{nodeToOutputsMap, workflow}`; older files and fixtures are the bare workflow. */
+export function unwrapCwf(doc) {
+  return doc && typeof doc === 'object' && !doc.nodes && doc.workflow && typeof doc.workflow === 'object' ? doc.workflow : doc;
+}
+
+/** Read a saved .cwf as a bare workflow, waiting up to 8s for `pred` to hold. */
 export async function readCwf(file, pred = () => true) {
   let last;
   for (let i = 0; i < 40; i++) {
-    try { last = JSON.parse(fs.readFileSync(file, 'utf8')); if (pred(last)) return last; } catch { /* partial write */ }
+    try { last = unwrapCwf(JSON.parse(fs.readFileSync(file, 'utf8'))); if (pred(last)) return last; } catch { /* partial write */ }
     await sleep(200);
   }
   return last;

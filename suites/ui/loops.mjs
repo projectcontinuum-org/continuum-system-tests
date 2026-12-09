@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { WORKFLOW_SUPPORTED_VERSION_MAX } from '../../lib/util.js';
-import { launch, record, shot, sleep, makeWorkspace, removeWorkspace, openWorkflow, openPalette, dragFromPalette, canvasNodes, zoomOut, drag, readCwf, connect, dblclick, saveWorkflow, runScenarios, finishSuite, widenLoop, FULL_HEADER_LOOP_WIDTH } from './lib.mjs';
+import { launch, record, shot, sleep, makeWorkspace, removeWorkspace, openWorkflow, openPalette, dragFromPalette, canvasNodes, zoomOut, drag, readCwf, connect, dblclick, saveWorkflow, runScenarios, finishSuite, widenLoop, FULL_HEADER_LOOP_WIDTH, unwrapCwf } from './lib.mjs';
 
 const runId = Date.now().toString(36);
 const ws = makeWorkspace(runId);
@@ -37,11 +37,11 @@ async function scenarioPaletteAndMembership() {
     let cwf = await readCwf(file, (c) => c.nodes.length === 1);
     const loop = cwf.nodes[0];
     record('Loop', 'palette drop creates one node of type Loop', loop?.type === 'Loop', JSON.stringify({ type: loop?.type, w: loop?.width, h: loop?.height }));
-    record('Loop', 'default size 520x320, no parent, default condition', loop?.width === 520 && loop?.height === 320 && !loop?.parentId && loop?.data?.properties?.condition === 'vars["hasMore"] == true');
+    record('Loop', 'default size 520x320, no parent, default condition', loop?.width === 520 && loop?.height === 320 && !loop?.parentId && loop?.data?.properties?.condition === 'vars["iteration"] < 5');
     record('Loop', 'Loop persisted as data.nodeModel org.projectcontinuum.core.builtin.Loop', loop?.data?.nodeModel === 'org.projectcontinuum.core.builtin.Loop');
     await zoomOut(page, 3);
     const hasTid = await page.$(`[data-testid="loop-node-${loop.id}"]`);
-    record('Loop', 'canvas shows data-testid loop-node-<id> with its title + condition', !!hasTid && (await page.evaluate((id) => document.querySelector(`[data-testid="loop-node-${id}"]`).innerText, loop.id)).includes('hasMore'));
+    record('Loop', 'canvas shows data-testid loop-node-<id> with its title + condition', !!hasTid && (await page.evaluate((id) => document.querySelector(`[data-testid="loop-node-${id}"]`).innerText, loop.id)).includes('iteration'));
     await shot(page, '10-loop-dropped');
     const [L] = await canvasNodes(page);
     // member dropped inside
@@ -305,7 +305,7 @@ async function scenarioPaletteAndMembership() {
 
     // ---- collapse / expand 
     const rawBefore = fs.readFileSync(file, 'utf8');
-    const edgesBefore = JSON.stringify(JSON.parse(rawBefore).edges);
+    const edgesBefore = JSON.stringify(unwrapCwf(JSON.parse(rawBefore)).edges);
     const visibleIds = () => page.evaluate(() => [...document.querySelectorAll('.react-flow__node')].filter((n) => getComputedStyle(n).visibility !== 'hidden' && getComputedStyle(n).display !== 'none' && n.getBoundingClientRect().width > 0).map((n) => n.getAttribute('data-id')));
     const edgeEls = () => page.evaluate(() => [...document.querySelectorAll('.react-flow__edge')].map((e) => ({ id: e.getAttribute('data-testid') || e.id, d: e.querySelector('path')?.getAttribute('d') })));
     const edgesDomBefore = await edgeEls();
@@ -329,7 +329,7 @@ async function scenarioPaletteAndMembership() {
     const vis2 = await visibleIds();
     record('Loop', 'expanding restores the members and clears collapsed', vis2.includes(inner.id) && vis2.includes(D.id) && !nodeOf(cwf, loop.id)?.data?.collapsed, `collapsed=${nodeOf(cwf, loop.id)?.data?.collapsed}`);
     record('Loop', 'after collapse+expand the saved edges are byte-identical to before', JSON.stringify(cwf.edges) === edgesBefore);
-    record('Loop', 'expanded box has its saved size back (width/height unchanged)', nodeOf(cwf, loop.id)?.width === JSON.parse(rawBefore).nodes.find((n) => n.id === loop.id).width);
+    record('Loop', 'expanded box has its saved size back (width/height unchanged)', nodeOf(cwf, loop.id)?.width === unwrapCwf(JSON.parse(rawBefore)).nodes.find((n) => n.id === loop.id).width);
     await shot(page, '22-expanded');
     // collapse again and leave it collapsed for the reload check
     await page.evaluate((id) => document.querySelector(`[data-testid="loop-node-${id}"] [data-testid="loop-collapse-toggle"]`).click(), loop.id); // DOM click: the box can extend under the side panel
@@ -389,7 +389,7 @@ async function scenarioReloadAndDialog() {
 
 /** Delete a Loop: the keep / delete / cancel choice . Fixtures are derived from the file scenario 1 saved. */
 async function scenarioDelete() {
-  const base = JSON.parse(fs.readFileSync(path.join(ws, 'reload.cwf'), 'utf8'));
+  const base = unwrapCwf(JSON.parse(fs.readFileSync(path.join(ws, 'reload.cwf'), 'utf8')));
   const loopId = base.nodes.find((n) => n.type === 'Loop').id;
   for (const n of base.nodes) if (n.id === loopId) n.data.collapsed = false;
   for (const name of ['delcancel', 'delkeep', 'delmembers']) fs.writeFileSync(path.join(ws, name + '.cwf'), JSON.stringify(base));
@@ -435,7 +435,7 @@ async function scenarioDelete() {
 
 /** A condition the builder cannot represent still shows as CEL text with a warning badge in the Loop header. */
 async function scenarioBadge() {
-  const base = JSON.parse(fs.readFileSync(path.join(ws, 'reload.cwf'), 'utf8'));
+  const base = unwrapCwf(JSON.parse(fs.readFileSync(path.join(ws, 'reload.cwf'), 'utf8')));
   const loop = widenLoop(base.nodes.find((n) => n.type === 'Loop'), FULL_HEADER_LOOP_WIDTH, 320); // a narrow header hides the badge on purpose
   loop.data.collapsed = false;
   loop.data.properties.condition = 'vars["a"].exists(x, x > 1) && size(vars["b"]) > 2';

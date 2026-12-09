@@ -1,5 +1,6 @@
-// Browser scenarios: the run viewer for a partial run. A node the partial run left out has the status NOT_REQUESTED: it reads "Not requested",
-// shows no status icon at all and is dimmed (wrapper opacity 0.55, dashed border, caption and border in the disabled-text colour).
+// Browser scenarios: the run viewer for a partial run. A node the partial run left out has the status NOT_REQUESTED: since the "plain look" rule
+// (ExecutionStatusPresentation.displayedNodeStatus) the viewer shows it exactly like a configured node: no status caption, no status icon, no
+// node-status--not_requested class, opacity 1, solid border. The run data keeps NOT_REQUESTED (checked in `setup`).
 //
 // Run (stack from `make up`, workbench built WITH the change serving; see the README, "Browser (UI) suites"):
 //   WORKBENCH_URL=http://127.0.0.1:3002 PASSTHROUGH=1 SHOT_DIR=/abs/path/to/screenshots \
@@ -250,7 +251,7 @@ async function openRun(page, workflowLabel) {
   const ready = await waitFor(() => page.evaluate(() => {
     const rf = [...document.querySelectorAll('.react-flow')].filter((e) => e.getBoundingClientRect().width > 0).pop();
     return !!rf && !!rf.querySelector('.react-flow__panel.top.right svg[data-testid]')
-      && [...rf.querySelectorAll('.react-flow__node')].some((n) => /Not requested|Success|Failed/.test(n.innerText));
+      && [...rf.querySelectorAll('.react-flow__node')].some((n) => /Success|Failed|Cancelled|Skipped/.test(n.innerText));
   }), 60000, 500);
   if (!ready) { await shot(page, `${workflowLabel}-viewer-not-ready`); throw new Error(`the viewer never showed run ${workflowLabel}`); }
   await sleep(2500); // the canvas fits itself to the nodes
@@ -367,10 +368,12 @@ function notRequestedProblems(snap, ids, { loop = false } = {}) {
   for (const id of ids) {
     const m = snap.nodes[id];
     if (!m) { for (const k of Object.keys(p)) p[k].push(`${id}: not on the canvas`); continue; }
-    if (m.caption?.text !== LABEL || !m.text.includes(LABEL) || OTHER_LABELS.test(m.text)) p.label.push(`${id}: caption "${m.caption?.text}", node text "${m.text}"`);
-    if (m.status !== 'not_requested' || !m.directBody) p.cls.push(`${id}: status class ${m.status}, direct child of the wrapper ${m.directBody}`);
-    if (m.caption?.color !== disabled || (!loop && m.borderColor !== disabled)) p.colour.push(`${id}: caption ${m.caption?.color}, border ${m.borderColor}, want ${disabled}`);
-    if (!loop && (m.opacity !== '0.55' || m.borderStyle !== 'dashed')) p.dim.push(`${id}: opacity ${m.opacity}, border ${m.borderStyle}`);
+    // Plain look since round 13 (ExecutionStatusPresentation.displayedNodeStatus): NOT_REQUESTED shows no status at all, like a configured node.
+    if (m.caption || m.text.includes(LABEL) || OTHER_LABELS.test(m.text)) p.label.push(`${id}: caption "${m.caption?.text}", node text "${m.text}"`);
+    if (m.status !== null && m.status !== 'configured') p.cls.push(`${id}: status class ${m.status} (want none or configured)`);
+    if (m.status === 'not_requested') p.colour.push(`${id}: still carries node-status--not_requested`);
+    if (!loop && (m.opacity !== '1' || m.borderStyle !== 'solid')) p.dim.push(`${id}: opacity ${m.opacity}, border ${m.borderStyle}`);
+    if (loop && m.opacity !== '1') p.dim.push(`${id}: opacity ${m.opacity}`);
     const shown = (m.icons || []).filter((i) => STATUS_ICONS.has(i));
     if ((m.badgeSvgs && m.badgeSvgs.length) || shown.length || m.spinner || m.mirage) p.icon.push(`${id}: badge ${JSON.stringify(m.badgeSvgs)}, status icons ${JSON.stringify(shown)}, spinner ${m.spinner}, pre/post ${m.mirage}`);
   }
@@ -381,19 +384,19 @@ function checkNotRequested(scope, snap, ids) {
   const p = notRequestedProblems(snap, ids);
   const names = ids.join(', ');
   const sample = snap.nodes[ids[0]];
-  record('Label', `${scope}: ${names} read exactly "${LABEL}" (none of Skipped/Success/Failed/Cancelled)`, !p.label.length, p.label.join(' | ') || `e.g. "${sample && sample.text}"`);
-  record('Class', `${scope}: ${names} carry node-status--not_requested on the body that is the wrapper's direct child`, !p.cls.length, p.cls.join(' | '));
-  record('Colour', `${scope}: ${names}: caption and border are the resolved text-disabled colour (${snap.palette['text-disabled']})`, !p.colour.length, p.colour.join(' | '));
-  record('Dim', `${scope}: ${names}: wrapper opacity 0.55 and a dashed border`, !p.dim.length, p.dim.join(' | '));
+  record('Label', `${scope}: ${names} show no status caption (plain configured look; none of Not requested/Skipped/Success/Failed/Cancelled)`, !p.label.length, p.label.join(' | ') || `e.g. "${sample && sample.text}"`);
+  record('Class', `${scope}: ${names} carry no node-status class except the plain "configured" one`, !p.cls.length, p.cls.join(' | '));
+  record('Colour', `${scope}: ${names}: never carry node-status--not_requested (no dimmed look)`, !p.colour.length, p.colour.join(' | '));
+  record('Dim', `${scope}: ${names}: wrapper opacity 1 and a solid border`, !p.dim.length, p.dim.join(' | '));
   record('Icon', `${scope}: ${names} show no status icon (nothing in the badge, no status svg, no spinner)`, !p.icon.length, p.icon.join(' | '));
 }
 
 /** The Loop box: label, body class, caption colour and no icon are checks; how it is dimmed is a note. */
 function checkLoopBox(scope, snap, id) {
   const p = notRequestedProblems(snap, [id], { loop: true });
-  const bad = [...p.label, ...p.cls, ...p.colour, ...p.icon];
+  const bad = [...p.label, ...p.cls, ...p.colour, ...p.dim, ...p.icon];
   const m = snap.nodes[id];
-  record('Loop', `${scope}: the Loop box ${id} reads "${LABEL}" with node-status--not_requested, the text-disabled caption and no status icon`, !bad.length, bad.join(' | ') || `"${m && m.text}"`);
+  record('Loop', `${scope}: the Loop box ${id} shows as the plain configured loop (no status caption, no not_requested class, no status icon, opacity 1)`, !bad.length, bad.join(' | ') || `"${m && m.text}"`);
   observe(`${scope}: Loop box ${id} drawing`, { opacity: m && m.opacity, borderStyle: m && m.borderStyle, borderWidth: m && m.borderWidth, background: m && m.background, width: m && m.width,
     dimmedLikeOtherNodes: !!m && m.opacity === '0.55' && m.borderStyle === 'dashed', captionColour: m && m.caption && m.caption.color });
 }
@@ -404,6 +407,7 @@ async function checkNoTooltip(page, scope, ids, evidence) {
   for (const id of ids) {
     for (const which of ['node', 'caption', 'id', 'badge']) {
       const at = await partOf(page, id, which);
+      if (!at && (which === 'caption' || which === 'badge')) { info.push(`${id}/${which}: none (a plain node has no status caption or badge)`); continue; }
       if (!at) { bad.push(`${id}/${which}: no such element`); continue; }
       if (at.w < 1 || at.h < 1) { info.push(`${id}/${which} is ${Math.round(at.w)}x${Math.round(at.h)} px: nothing to hover`); continue; }
       await parkMouse(page);
@@ -414,7 +418,7 @@ async function checkNoTooltip(page, scope, ids, evidence) {
     }
   }
   await parkMouse(page);
-  record('Tooltip', `${scope}: hovering the node, its caption, its "#id" caption and its badge area (${ids.join(', ')}) shows no tooltip`, !bad.length && hovered >= ids.length * 3, `${hovered} hovers; ${[...bad, ...info].join(' | ')}`);
+  record('Tooltip', `${scope}: hovering the node, its caption, its "#id" caption and its badge area (${ids.join(', ')}) shows no tooltip`, !bad.length && hovered >= ids.length, `${hovered} hovers; ${[...bad, ...info].join(' | ')}`);
 }
 
 const CONTROLS = {
@@ -737,7 +741,7 @@ async function scenarioThemes() {
       await shot(page, `themes-${slug}`);
       const p = notRequestedProblems(snap, ['after', 'other', 'otherS']);
       const bad = Object.entries(p).flatMap(([k, v]) => v.map((x) => `${k}: ${x}`));
-      record('Theme', `${theme}: NOT_REQUESTED nodes keep the label, no icon, opacity 0.55, dashed border, caption and border = text-disabled (${snap.palette['text-disabled']})`, !bad.length, bad.join(' | ') || `body ${snap.bodyClass.replace(/monaco-enable-motion underline-links linux /, '')}`);
+      record('Theme', `${theme}: NOT_REQUESTED nodes look plain: no caption, no icon, opacity 1, solid border`, !bad.length, bad.join(' | ') || `body ${snap.bodyClass.replace(/monaco-enable-motion underline-links linux /, '')}`);
       const row = { theme, textDisabled: snap.palette['text-disabled'], states: {} };
       for (const [state, id] of Object.entries(states)) {
         const m = snap.nodes[id];
