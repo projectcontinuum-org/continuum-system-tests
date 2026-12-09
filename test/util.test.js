@@ -23,6 +23,8 @@ import {
   withBranch,
   withOutputsRunId,
   withPortData,
+  withPortStatus,
+  withoutPort,
   storedReferencesOf,
   storedUnder,
   WORKFLOW_SUPPORTED_VERSION_MAX,
@@ -347,6 +349,29 @@ test('withPortData replaces the data of one port, copies the rest and rejects a 
   assert.deepEqual(withPortData(src, 'a', 'data', { rows: 1 }).a.data.data, { rows: 1 });
   assert.throws(() => withPortData(src, 'b', 'data', 'x'), /no cached output 'data' for node 'b'/);
   assert.throws(() => withPortData(src, 'a', 'low', 'x'), /no cached output 'low' for node 'a'/);
+});
+
+test('withoutPort drops one port of one node, copies the rest and rejects a node or port that is not there', () => {
+  const src = { a: { data: { data: 'old', status: 'SUCCESS' }, $variable: { data: { x: 1 } } }, b: { data: { data: 'b' } } };
+  const out = withoutPort(src, 'a', 'data');
+  // the other port and the other node stay as they were, and the source is not changed
+  assert.deepEqual(Object.keys(out.a), ['$variable']);
+  assert.deepEqual(out.a.$variable, { data: { x: 1 } });
+  assert.deepEqual(out.b, { data: { data: 'b' } });
+  assert.deepEqual(Object.keys(src.a), ['data', '$variable']);
+  assert.throws(() => withoutPort(src, 'c', 'data'), /no cached output 'data' for node 'c'/);
+  assert.throws(() => withoutPort(src, 'a', 'low'), /no cached output 'low' for node 'a'/);
+});
+
+test('withPortStatus sets the status of one port, copies the rest and rejects a node or port that is not there', () => {
+  const src = { a: { data: { data: 'old', status: 'SUCCESS' }, $variable: { data: { x: 1 } } } };
+  const out = withPortStatus(src, 'a', 'data', 'FAILED');
+  assert.equal(out.a.data.status, 'FAILED');
+  assert.equal(out.a.data.data, 'old');
+  assert.deepEqual(out.a.$variable, { data: { x: 1 } });
+  assert.equal(src.a.data.status, 'SUCCESS');
+  assert.throws(() => withPortStatus(src, 'b', 'data', 'FAILED'), /no cached output 'data' for node 'b'/);
+  assert.throws(() => withPortStatus(src, 'a', 'low', 'FAILED'), /no cached output 'low' for node 'a'/);
 });
 
 test('referenceOf is the stored table reference of one node port, the data port by default', () => {

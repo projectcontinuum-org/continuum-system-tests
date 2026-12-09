@@ -201,6 +201,23 @@ export function removeWorkspace(dir) {
   try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { console.warn(`could not remove ${dir}: ${e.message}`); }
 }
 
+/** Open `file` (a file at the workspace root) from the Explorer tree. A fast click does not select the row, so move, press and release slowly. */
+async function openFromExplorer(page, file) {
+  await page.keyboard.press('Escape'); await sleep(500);
+  await page.evaluate(() => { [...document.querySelectorAll('button')].find((x) => x.innerText.includes('Yes, I trust'))?.click(); });
+  await openSideTab(page, 'Explorer').catch(() => page.mouse.click(23, 55));
+  const listed = await waitFor(() => page.evaluate((f) => !![...document.querySelectorAll('.theia-TreeNode')].find((e) => e.innerText.trim() === f), file), 30000, 500);
+  if (!listed) throw new Error(`"${file}" is not listed in the Explorer`);
+  const h = await page.evaluateHandle((f) => [...document.querySelectorAll('.theia-TreeNode')].find((e) => e.innerText.trim() === f), file);
+  const bx = await h.asElement().boundingBox();
+  await page.mouse.move(bx.x + 40, bx.y + bx.height / 2);
+  await sleep(500);
+  await page.mouse.down(); await sleep(80); await page.mouse.up();
+  await sleep(1000);
+  await page.keyboard.press('Enter');
+  await sleep(1500);
+}
+
 /** Open the workspace folder, trust it, and open `file` (Ctrl+P) until the React Flow canvas shows. */
 export async function openWorkflow(page, dir, file) {
   await page.goto(WORKBENCH_URL + '/#' + workbenchPath(dir), { waitUntil: 'networkidle2', timeout: 90000 });
@@ -213,7 +230,9 @@ export async function openWorkflow(page, dir, file) {
   await sleep(1200);
   await page.keyboard.press('Enter');
   try {
-    await page.waitForSelector('.react-flow', { timeout: 40000 });
+    // Quick open lists nothing for the git-ignored .ui-test-tmp folder on a workbench running on the host: fall back to the Explorer.
+    const quick = await page.waitForSelector('.react-flow', { timeout: 15000 }).then(() => true, () => false);
+    if (!quick) { await openFromExplorer(page, file); await page.waitForSelector('.react-flow', { timeout: 40000 }); }
   } catch (cause) {
     throw new Error(`"${file}" did not open in the workbench at ${WORKBENCH_URL} (workspace ${workbenchPath(dir)}). The suites write their workflows to docker/example-workflows/.ui-test-tmp, which the workbench must see as ${WORKBENCH_WORKSPACE_ROOT}: a Docker workbench mounts that folder there; a workbench on the host needs WORKBENCH_WORKSPACE_ROOT=<absolute path of docker/example-workflows> (see the README, "Browser (UI) suites"). Cause: ${cause.message}`);
   }

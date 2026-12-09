@@ -89,7 +89,7 @@ noisy:
 # docker/example-workflows/.ui-test-tmp, which the compose workbench mounts.
 # Other env: SHOT_DIR (screenshots), PUPPETEER_PATH. Node must be on PATH. ONLY=<scenario>[,<scenario>] selects scenarios of ONE suite,
 # so it is refused here; use `ONLY=<scenario> node suites/ui/<suite>.mjs`. The suites do not need `make test-workflows`.
-UI_SUITES = loops loops-dialog canvas-theia-theme schedule-groups node-docs terminate-status partial-run-status
+UI_SUITES = loops loops-dialog canvas-theia-theme schedule-groups node-docs terminate-status partial-run-status partial-run-editor
 UI_ENV = WORKBENCH_URL=$${WORKBENCH_URL:-http://127.0.0.1:3002} PASSTHROUGH=$${PASSTHROUGH:-1}
 UI_GUARD = case "$${WORKBENCH_URL:-http://127.0.0.1:3002}" in http://127.0.0.1:3002|http://localhost:3002) ;; *) \
 	[ "$$ALLOW_HOST_WORKBENCH" = true ] || { echo "WORKBENCH_URL=$$WORKBENCH_URL is not the compose nginx (http://127.0.0.1:3002); set ALLOW_HOST_WORKBENCH=true to test a host workbench" >&2; exit 2; };; esac; \

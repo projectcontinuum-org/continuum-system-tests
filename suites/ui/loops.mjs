@@ -72,7 +72,7 @@ async function scenarioPaletteAndMembership() {
     console.log('z-index', JSON.stringify(z));
 
     // drag the member out of the box -> parentId cleared, absolute position kept (it lands where it was dropped)
-    let M = await box(inner.id); const Lb = await box(loop.id);
+    let M = await box(inner.id); let Lb = await box(loop.id);
     const target = { x: Lb.x + Lb.w + 220, y: Lb.cy + 120 };
     await dragAndSave(page, { x: M.cx, y: M.cy }, target);
     cwf = await readCwf(file, (c) => !nodeOf(c, inner.id)?.parentId);
@@ -95,6 +95,7 @@ async function scenarioPaletteAndMembership() {
     ];
     for (const [direction, pointForTarget] of directionalDrops) {
       M = await box(inner.id);
+      Lb = await box(loop.id);
       const dropPoint = pointForTarget();
       await dragAndSave(page, { x: M.cx, y: M.cy }, dropPoint);
       cwf = await readCwf(file, (c) => !nodeOf(c, inner.id)?.parentId);
@@ -103,7 +104,7 @@ async function scenarioPaletteAndMembership() {
         '',
         `dragging a member ${direction} preserves the mouse drop position`,
         !nodeOf(cwf, inner.id)?.parentId && near(finalBox.cx, dropPoint.x, 5) && near(finalBox.cy, dropPoint.y, 5),
-        `drop ${Math.round(dropPoint.x)},${Math.round(dropPoint.y)}; final ${Math.round(finalBox.cx)},${Math.round(finalBox.cy)}; saved ${JSON.stringify(nodeOf(cwf, inner.id)?.position)}`,
+        `drop ${Math.round(dropPoint.x)},${Math.round(dropPoint.y)}; final ${Math.round(finalBox.cx)},${Math.round(finalBox.cy)}; saved ${JSON.stringify(nodeOf(cwf, inner.id)?.position)}; parentId ${nodeOf(cwf, inner.id)?.parentId ?? 'none'}; loop box ${Math.round(Lb.x)},${Math.round(Lb.y)} ${Math.round(Lb.w)}x${Math.round(Lb.h)}; member box ${Math.round(finalBox.x)},${Math.round(finalBox.y)} ${Math.round(finalBox.w)}x${Math.round(finalBox.h)}`,
       );
       await shot(page, `13-member-dragout-${direction}`);
       const currentLoop = await box(loop.id);

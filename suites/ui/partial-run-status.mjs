@@ -336,7 +336,7 @@ const partOf = (page, id, which) => page.evaluate((id, which) => {
   const captions = [...n.querySelectorAll('.MuiTypography-caption')];
   let el = null;
   if (which === 'caption') el = captions.find((c) => !/^#/.test(c.innerText.trim()) && !/^\d/.test(c.innerText.trim()));
-  else if (which === 'id') el = captions.find((c) => c.innerText.trim() === '#' + id);
+  else if (which === 'id') el = captions.find((c) => c.innerText.trim() === '#' + id) ?? n.querySelector('.node-header-id'); // the id sits in the node's header strip
   else if (which === 'badge') el = n.querySelector('.status-badge, .loop-node-status');
   else if (which === 'icon') el = n.querySelector('.status-badge svg');
   if (!el) return null;
