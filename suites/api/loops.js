@@ -16,6 +16,7 @@ import { executionFolderOf, flattenTree, isProblemJson, isTerminal, newRunId, ou
 import {
   BUILTIN_TASK_QUEUE,
   LOOP_CATEGORY,
+  LOOP_DEFAULTS,
   LOOP_NODE_MODEL,
   chainLoopWorkflow,
   conditionOfLength,
@@ -192,8 +193,8 @@ function registryChecks({ d, t, o }) {
     'the registered schema rejects undeclared properties': () => schema.additionalProperties === false,
     'onNonBooleanResult is fail | treat-as-false with default fail': () =>
       JSON.stringify((props.onNonBooleanResult || {}).enum) === '["fail","treat-as-false"]' && (props.onNonBooleanResult || {}).default === 'fail',
-    'condition is a string of 1..2048 characters with the default vars["hasMore"] == true': () =>
-      (props.condition || {}).minLength === 1 && (props.condition || {}).maxLength === 2048 && (props.condition || {}).default === 'vars["hasMore"] == true',
+    'condition is a string of 1..2048 characters with the default vars["iteration"] < 5': () =>
+      (props.condition || {}).minLength === 1 && (props.condition || {}).maxLength === 2048 && (props.condition || {}).default === LOOP_DEFAULTS.condition,
     'maxIterations is 1..10000, default 50': () => (props.maxIterations || {}).minimum === 1 && (props.maxIterations || {}).maximum === 10000 && (props.maxIterations || {}).default === 50,
     'the registered defaults include onNonBooleanResult: fail': (i) => (i.properties || {}).onNonBooleanResult === 'fail',
     'the UI schema renders the condition as a CEL query control, then onLimit before onNonBooleanResult': (i) => {

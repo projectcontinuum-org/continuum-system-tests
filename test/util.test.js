@@ -1,18 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  brokenLocations,
+  canonicalJson,
   executionFolderOf,
   flattenTree,
   isExecutionFolderName,
   isProblemJson,
   isTerminal,
+  joinReference,
   latin1Bytes,
   newRunId,
   outputsOf,
   pageContent,
   parseStoredPath,
   randomHex,
+  referenceOf,
+  sameJson,
+  sameMessages,
+  splitReference,
   storedReferenceEntriesOf,
+  withBranch,
+  withOutputsRunId,
+  withPortData,
+  withPortStatus,
+  withoutPort,
   storedReferencesOf,
   storedUnder,
   WORKFLOW_SUPPORTED_VERSION_MAX,
@@ -59,6 +71,46 @@ test('renameWorkflow gives the newest supported format version and a url-safe pa
   assert.deepEqual(fixture, { version: 1, name: 'old.cwf', active: false, nodes: [{ id: '1' }], edges: [] });
   copy.nodes[0].id = 'changed';
   assert.equal(fixture.nodes[0].id, '1');
+});
+
+test('withBranch adds a copy of one node under a new id, fed by an edge from another node, and leaves the model alone', () => {
+  // Given a chain a -> b.
+  const model = {
+    name: 'chain.cwf',
+    nodes: [
+      { id: 'a', data: { id: 'A' }, position: { x: 0, y: 0 }, positionAbsolute: { x: 0, y: 0 } },
+      { id: 'b', data: { id: 'B', inputs: { data: {} } }, position: { x: 100, y: 50 }, positionAbsolute: { x: 100, y: 50 } },
+    ],
+    edges: [{ type: 'BaseEdge', source: 'a', sourceHandle: 'data', target: 'b', targetHandle: 'data', id: 'reactflow__edge-adata-bdata' }],
+  };
+  const before = JSON.stringify(model);
+  // When b is copied as c, fed by a.
+  const forked = withBranch(model, { from: 'a', copyOf: 'b', newId: 'c' });
+  // Then c is a copy of b with its own id and its own place, and a second edge leaves a's port for c's input.
+  assert.deepEqual(forked.nodes.map((n) => n.id), ['a', 'b', 'c']);
+  assert.deepEqual(forked.nodes[2].data, model.nodes[1].data);
+  assert.deepEqual(forked.nodes[2].position, { x: 100, y: 270 });
+  assert.deepEqual(forked.nodes[2].positionAbsolute, { x: 100, y: 270 });
+  assert.deepEqual(forked.edges, [
+    model.edges[0],
+    { type: 'BaseEdge', source: 'a', sourceHandle: 'data', target: 'c', targetHandle: 'data', id: 'reactflow__edge-adata-cdata' },
+  ]);
+  // And the model is untouched, and the copy shares nothing with the node it was made from.
+  assert.equal(JSON.stringify(model), before);
+  forked.nodes[2].data.id = 'changed';
+  assert.equal(model.nodes[1].data.id, 'B');
+});
+
+test('withBranch uses the ports it is given and refuses a model that would not change as asked', () => {
+  const model = { nodes: [{ id: 'a' }, { id: 'b' }], edges: [] };
+  // Ports named explicitly end up in the edge and its id; a model without positions or edges is fine.
+  const forked = withBranch(model, { from: 'a', copyOf: 'b', newId: 'c', fromPort: 'out', toPort: 'in' });
+  assert.deepEqual(forked.edges, [{ type: 'BaseEdge', source: 'a', sourceHandle: 'out', target: 'c', targetHandle: 'in', id: 'reactflow__edge-aout-cin' }]);
+  assert.deepEqual(forked.nodes[2], { id: 'c' });
+  // A missing source, a missing template and an id that is taken are all errors, never a silent no-op.
+  assert.throws(() => withBranch(model, { from: 'x', copyOf: 'b', newId: 'c' }), /needs the nodes 'x' and 'b'/);
+  assert.throws(() => withBranch(model, { from: 'a', copyOf: 'x', newId: 'c' }), /needs the nodes 'a' and 'x'/);
+  assert.throws(() => withBranch(model, { from: 'a', copyOf: 'b', newId: 'b' }), /no node 'b'/);
 });
 
 test('pageContent reads Spring DTO pages and tolerates anything else', () => {
@@ -269,4 +321,208 @@ test('storedReferenceEntriesOf lists node, port and reference of every {remote} 
   };
   assert.deepEqual(storedReferenceEntriesOf(record), [{ nodeId: 'a', outputId: 'data', reference: '{remote}w/a/f/output.data.parquet' }]);
   assert.deepEqual(storedReferenceEntriesOf(undefined), []);
+});
+
+test('withOutputsRunId swaps the run id of table locations only and leaves the input untouched', () => {
+  const src = { a: { data: { data: '{remote}w1/a/f/output.data.parquet' }, $variable: { data: { x: 1 } } } };
+  const out = withOutputsRunId(src, 'other');
+  assert.equal(out.a.data.data, '{remote}other/a/f/output.data.parquet');
+  assert.deepEqual(out.a.$variable, { data: { x: 1 } });
+  assert.equal(src.a.data.data, '{remote}w1/a/f/output.data.parquet');
+  assert.deepEqual(withOutputsRunId(undefined, 'x'), {});
+});
+
+test('withOutputsRunId writes a $ in the run id as it is, never as a replacement pattern', () => {
+  const src = { a: { data: { data: '{remote}w1/a/f/output.data.parquet' } } };
+  for (const id of ['a$&b', 'a$1b', 'a$$b', 'a$`b', "a$'b", '$&', 'x$']) {
+    assert.equal(withOutputsRunId(src, id).a.data.data, `{remote}${id}/a/f/output.data.parquet`, id);
+  }
+});
+
+test('withPortData replaces the data of one port, copies the rest and rejects a node or port that is not there', () => {
+  const src = { a: { data: { data: 'old', status: 'SUCCESS' }, $variable: { data: { x: 1 } } } };
+  const out = withPortData(src, 'a', 'data', 'new');
+  assert.equal(out.a.data.data, 'new');
+  assert.equal(out.a.data.status, 'SUCCESS');
+  assert.deepEqual(out.a.$variable, { data: { x: 1 } });
+  assert.equal(src.a.data.data, 'old');
+  assert.deepEqual(withPortData(src, 'a', 'data', { rows: 1 }).a.data.data, { rows: 1 });
+  assert.throws(() => withPortData(src, 'b', 'data', 'x'), /no cached output 'data' for node 'b'/);
+  assert.throws(() => withPortData(src, 'a', 'low', 'x'), /no cached output 'low' for node 'a'/);
+});
+
+test('withoutPort drops one port of one node, copies the rest and rejects a node or port that is not there', () => {
+  const src = { a: { data: { data: 'old', status: 'SUCCESS' }, $variable: { data: { x: 1 } } }, b: { data: { data: 'b' } } };
+  const out = withoutPort(src, 'a', 'data');
+  // the other port and the other node stay as they were, and the source is not changed
+  assert.deepEqual(Object.keys(out.a), ['$variable']);
+  assert.deepEqual(out.a.$variable, { data: { x: 1 } });
+  assert.deepEqual(out.b, { data: { data: 'b' } });
+  assert.deepEqual(Object.keys(src.a), ['data', '$variable']);
+  assert.throws(() => withoutPort(src, 'c', 'data'), /no cached output 'data' for node 'c'/);
+  assert.throws(() => withoutPort(src, 'a', 'low'), /no cached output 'low' for node 'a'/);
+});
+
+test('withPortStatus sets the status of one port, copies the rest and rejects a node or port that is not there', () => {
+  const src = { a: { data: { data: 'old', status: 'SUCCESS' }, $variable: { data: { x: 1 } } } };
+  const out = withPortStatus(src, 'a', 'data', 'FAILED');
+  assert.equal(out.a.data.status, 'FAILED');
+  assert.equal(out.a.data.data, 'old');
+  assert.deepEqual(out.a.$variable, { data: { x: 1 } });
+  assert.equal(src.a.data.status, 'SUCCESS');
+  assert.throws(() => withPortStatus(src, 'b', 'data', 'FAILED'), /no cached output 'data' for node 'b'/);
+  assert.throws(() => withPortStatus(src, 'a', 'low', 'FAILED'), /no cached output 'low' for node 'a'/);
+});
+
+test('referenceOf is the stored table reference of one node port, the data port by default', () => {
+  const record = {
+    data: {
+      nodeToOutputMap: {
+        n: { data: { data: '{remote}w/n/f/output.data.parquet' }, high: { data: '{remote}w/n/f/output.high.parquet' }, $variable: { data: { x: 1 } } },
+        m: { $error: { data: 'boom' } },
+      },
+    },
+  };
+  assert.equal(referenceOf(record, 'n'), '{remote}w/n/f/output.data.parquet');
+  assert.equal(referenceOf(record, 'n', 'high'), '{remote}w/n/f/output.high.parquet');
+  // a flow variable object is no reference, a missing port or node has none, and neither has a missing record
+  assert.equal(referenceOf(record, 'n', '$variable'), undefined);
+  assert.equal(referenceOf(record, 'n', 'low'), undefined);
+  assert.equal(referenceOf(record, 'm'), undefined);
+  assert.equal(referenceOf(record, 'zz'), undefined);
+  assert.equal(referenceOf(undefined, 'n'), undefined);
+});
+
+test('splitReference and joinReference are inverse for the four-segment shape and split nothing else', () => {
+  const reference = '{remote}wf-1/n2/20261203T142501123Z-6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b/output.data.parquet';
+  assert.deepEqual(splitReference(reference), {
+    workflowId: 'wf-1',
+    nodeId: 'n2',
+    folder: '20261203T142501123Z-6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b',
+    file: 'output.data.parquet',
+  });
+  assert.equal(joinReference(splitReference(reference)), reference);
+  // it only splits: empty and dot parts come back as they are
+  assert.deepEqual(splitReference('{remote}../n//output.x.parquet'), { workflowId: '..', nodeId: 'n', folder: '', file: 'output.x.parquet' });
+  for (const other of ['{remote}a/b/c', '{remote}a/b/c/d/e', 'a/b/c/d', '{REMOTE}a/b/c/d', '/{remote}a/b/c/d', undefined]) {
+    assert.equal(splitReference(other), undefined, String(other));
+  }
+});
+
+/**
+ * The rules of the platform for a cached table location, one function per rule, applied in the platform's order: the
+ * prefix, then exactly four segments, then the segments. Returns the names of the rules a location breaks (the later
+ * rules only when the shape allows them to be applied). A variant that isolates one rule breaks exactly one.
+ */
+function brokenRules(location, nodeId, port) {
+  if (!location.startsWith('{remote}')) {
+    return ['prefix'];
+  }
+  const segments = location.substring('{remote}'.length).split('/');
+  if (segments.length !== 4) {
+    return ['four segments'];
+  }
+  const [workflowId, locationNode, folder, file] = segments;
+  const allowed = (id, pattern) => pattern.test(id) && id !== '.' && !id.includes('..');
+  const broken = [];
+  if (!allowed(workflowId, /^[A-Za-z0-9._:-]{1,255}$/)) {
+    broken.push('workflow id');
+  }
+  if (locationNode !== nodeId) {
+    broken.push('node id equals the key');
+  }
+  if (!allowed(folder, /^[A-Za-z0-9._-]{1,255}$/)) {
+    broken.push('execution folder');
+  }
+  if (file !== `output.${port}.parquet`) {
+    broken.push('file name');
+  }
+  return broken;
+}
+
+test('brokenLocations: every variant of a valid reference breaks exactly one rule of the location format', () => {
+  const valid = '{remote}wf-1/2/20261203T142501123Z-6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b/output.data.parquet';
+  assert.deepEqual(brokenRules(valid, '2', 'data'), []);
+  const variants = brokenLocations(valid, '3');
+  assert.ok(variants.length >= 20);
+  assert.equal(new Set(variants.map(([name]) => name)).size, variants.length, 'every variant has its own description');
+  assert.equal(new Set(variants.map(([, location]) => location)).size, variants.length, 'every variant is a different text');
+  for (const [name, location] of variants) {
+    assert.notEqual(location, valid, name);
+    assert.equal(brokenRules(location, '2', 'data').length, 1, `${name}: ${JSON.stringify(location)} breaks ${JSON.stringify(brokenRules(location, '2', 'data'))}`);
+  }
+});
+
+test('brokenLocations puts each problem exactly where it says', () => {
+  const valid = '{remote}wf-1/2/f-1/output.data.parquet';
+  const by = Object.fromEntries(brokenLocations(valid, '3').map(([name, location]) => [name, location]));
+  assert.equal(by['with ".." as the execution folder'], '{remote}wf-1/2/../output.data.parquet');
+  assert.equal(by['with ".." as the workflow id'], '{remote}../2/f-1/output.data.parquet');
+  assert.equal(by['with "." as the execution folder'], '{remote}wf-1/2/./output.data.parquet');
+  assert.equal(by['with an empty execution folder'], '{remote}wf-1/2//output.data.parquet');
+  assert.equal(by['with an empty workflow id'], '{remote}/2/f-1/output.data.parquet');
+  assert.equal(by['with a slash before the workflow id'], '{remote}/wf-1/2/f-1/output.data.parquet');
+  assert.equal(by['with a slash before the prefix'], '/{remote}wf-1/2/f-1/output.data.parquet');
+  assert.equal(by['with a backslash in the execution folder'], '{remote}wf-1/2/f-1\\x/output.data.parquet');
+  assert.equal(by['with backslashes as the separators'], '{remote}wf-1\\2\\f-1\\output.data.parquet');
+  assert.equal(by['with "%2e%2e" as the execution folder'], '{remote}wf-1/2/%2e%2e/output.data.parquet');
+  assert.equal(by['with a newline after the file name'], '{remote}wf-1/2/f-1/output.data.parquet\n');
+  assert.equal(by['with a newline after the execution folder'], '{remote}wf-1/2/f-1\n/output.data.parquet');
+  assert.equal(by['with the prefix twice'], '{remote}{remote}wf-1/2/f-1/output.data.parquet');
+  assert.equal(by['with an upper-case prefix'], '{REMOTE}wf-1/2/f-1/output.data.parquet');
+  assert.equal(by['with a space before the prefix'], ' {remote}wf-1/2/f-1/output.data.parquet');
+  assert.equal(by['without the prefix'], 'wf-1/2/f-1/output.data.parquet');
+  assert.equal(by['with a colon in the execution folder'], '{remote}wf-1/2/f-1:x/output.data.parquet');
+  assert.equal(by['with a space in the workflow id'], '{remote}wf-1 x/2/f-1/output.data.parquet');
+  assert.equal(by['with a workflow id of 256 characters'], `{remote}${'a'.repeat(256)}/2/f-1/output.data.parquet`);
+  assert.equal(by['with too few segments'], '{remote}wf-1/2/output.data.parquet');
+  assert.equal(by['with too many segments'], '{remote}wf-1/2/f-1/x/output.data.parquet');
+  assert.equal(by['naming another node than its key'], '{remote}wf-1/3/f-1/output.data.parquet');
+  assert.equal(by['naming another port than its key'], '{remote}wf-1/2/f-1/output.other.parquet');
+  assert.equal(by['with another file extension'], '{remote}wf-1/2/f-1/output.data.csv');
+  assert.equal(by['with a file name that is not output.<port>.parquet'], '{remote}wf-1/2/f-1/data.parquet');
+  assert.equal(by['with an empty file name'], '{remote}wf-1/2/f-1/');
+});
+
+test('brokenLocations refuses a reference that is not valid, or a node that is not another one', () => {
+  assert.throws(() => brokenLocations('{remote}wf/2/f/output.data.parquet', '2'), /other than '2'/);
+  for (const bad of ['{remote}wf/2/output.data.parquet', '{remote}/2/f/output.data.parquet', '{remote}wf/2/f/data.parquet', 'wf/2/f/output.data.parquet', undefined]) {
+    assert.throws(() => brokenLocations(bad, '3'), /needs a valid stored reference/, String(bad));
+  }
+});
+
+test('sameMessages compares two lists as a multiset of texts: any order, same count, same texts', () => {
+  assert.equal(sameMessages(['b', 'a'], ['a', 'b']), true);
+  assert.equal(sameMessages([], []), true);
+  assert.equal(sameMessages(['a'], ['a', 'a']), false);
+  assert.equal(sameMessages(['a', 'a'], ['a', 'b']), false);
+  assert.equal(sameMessages(['a'], ['A']), false);
+  assert.equal(sameMessages(undefined, []), false);
+  assert.equal(sameMessages([], null), false);
+  // it does not reorder its arguments
+  const given = ['b', 'a'];
+  sameMessages(given, ['a', 'b']);
+  assert.deepEqual(given, ['b', 'a']);
+});
+
+test('sameJson compares two JSON values whatever the order of the keys, and nothing else loosely', () => {
+  const entry = { data: { 'a.b': 1, 'c.d': { x: [1, { q: 2, p: 1 }], y: null } }, status: 'SUCCESS', tableSpec: [] };
+  const reordered = { tableSpec: [], status: 'SUCCESS', data: { 'c.d': { y: null, x: [1, { p: 1, q: 2 }] }, 'a.b': 1 } };
+  assert.equal(sameJson(entry, reordered), true);
+  assert.equal(canonicalJson({ b: 1, a: 2 }), '{"a":2,"b":1}');
+  // the order of a list is part of its value
+  assert.equal(sameJson({ x: [1, 2] }, { x: [2, 1] }), false);
+  // a changed value, a missing key, an extra key, another type
+  assert.equal(sameJson({ a: 1 }, { a: 2 }), false);
+  assert.equal(sameJson({ a: 1 }, {}), false);
+  assert.equal(sameJson({ a: 1 }, { a: 1, b: 1 }), false);
+  assert.equal(sameJson({ a: 1 }, { a: '1' }), false);
+  assert.equal(sameJson({ a: null }, { a: 0 }), false);
+  assert.equal(sameJson({}, []), false);
+  // a missing value is not equal to anything that exists, null included, and equal to another missing value
+  assert.equal(sameJson(undefined, null), false);
+  assert.equal(sameJson(undefined, {}), false);
+  assert.equal(sameJson(undefined, undefined), true);
+  assert.equal(sameJson('a', 'a'), true);
+  assert.equal(sameJson(1, 1.0), true);
 });

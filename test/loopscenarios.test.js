@@ -21,9 +21,12 @@ import {
   oneLongCallCondition,
   oneLongCallLoop,
   setSharedScript,
+  seedVariableLoop,
   selfStarvingLoops,
+  serialLoops,
   slowConditionLoop,
   threeIterationLoop,
+  twoMemberLoop,
   unconnectedMemberLoop,
   varRef,
   varSet,
@@ -112,7 +115,7 @@ test('every scenario uses node ids that follow the node id rule ^[A-Za-z0-9_]{1,
   const rule = /^[A-Za-z0-9_]{1,64}$/;
   const builders = [threeIterationLoop, beforeTwoIterationsLoop, memberFailsInIteration2Loop, (b) => nonBooleanInIteration2Loop(b, 'fail'),
     carriedOverridesOutsideLoop, laterMemberWinsLoop, emptyLoops, unconnectedMemberLoop, slowConditionLoop, oneLongCallLoop, cheapLimitLoop,
-    selfStarvingLoops, failingNodeWithoutLoop];
+    seedVariableLoop, selfStarvingLoops, failingNodeWithoutLoop, twoMemberLoop, serialLoops];
   for (const build of builders) {
     const wf = build(base);
     for (const node of wf.nodes) {
@@ -123,6 +126,46 @@ test('every scenario uses node ids that follow the node id rule ^[A-Za-z0-9_]{1,
       assert.match(e.target, rule);
     }
   }
+});
+
+test('the two-member loop: two members in a row inside L, a node and a second node after L, and a branch that skips L', () => {
+  const wf = twoMemberLoop(base);
+  const n = byId(wf);
+  assert.deepEqual(wf.nodes.map((node) => node.id), ['seed', 'L', 'score', 'second', 'after', 'below', 'side']);
+  assert.equal(n.L.type, 'Loop');
+  assert.deepEqual(['score', 'second'].map((id) => n[id].parentId), ['L', 'L']);
+  assert.deepEqual(['seed', 'after', 'below', 'side'].map((id) => n[id].parentId), [undefined, undefined, undefined, undefined]);
+  // the last member feeds the node after the loop, which feeds the node below it; the branch comes straight from seed
+  assert.deepEqual(wf.edges.map((e) => `${e.source}>${e.target}`), ['seed>score', 'score>second', 'second>after', 'after>below', 'seed>side']);
+  assert.ok(wf.edges.every((e) => e.sourceHandle === 'data' && e.targetHandle === 'data' && e.source !== 'L' && e.target !== 'L'));
+  // one iteration that ends at the limit with a warning (so the run FINISHES), judged by the entry member
+  assert.equal(n.L.data.properties.maxIterations, 1);
+  assert.equal(n.L.data.properties.onLimit, 'stop-with-warning');
+  assert.equal(n.L.data.properties.condition, 'vars["anomalyDetectorZScoreNode_score.executionStatus"] == "SUCCESS"');
+  assert.equal(byId(twoMemberLoop(base, 4)).L.data.properties.maxIterations, 4);
+  // it shares the nodes of the one-member loop (seed, score, after) with the same parents, so their ids mean the same
+  const cheap = byId(cheapLimitLoop(base, 1));
+  for (const id of ['seed', 'L', 'score', 'after']) {
+    assert.equal(n[id].parentId, cheap[id].parentId, `parent of ${id}`);
+  }
+});
+
+test('the serial loops: the member of the second loop reads the member of the first, each loop judges its own entry member', () => {
+  const wf = serialLoops(base);
+  const n = byId(wf);
+  assert.deepEqual(wf.nodes.map((node) => node.id), ['seed', 'L1', 'a1', 'L2', 'b1', 'after']);
+  assert.deepEqual(['L1', 'L2'].map((id) => n[id].type), ['Loop', 'Loop']);
+  assert.deepEqual(['a1', 'b1', 'after', 'seed'].map((id) => n[id].parentId), ['L1', 'L2', undefined, undefined]);
+  assert.deepEqual(wf.edges.map((e) => `${e.source}>${e.target}`), ['seed>a1', 'a1>b1', 'b1>after']);
+  assert.equal(n.L1.data.properties.condition, 'vars["anomalyDetectorZScoreNode_a1.executionStatus"] == "SUCCESS"');
+  assert.equal(n.L2.data.properties.condition, 'vars["anomalyDetectorZScoreNode_b1.executionStatus"] == "SUCCESS"');
+  for (const id of ['L1', 'L2']) {
+    assert.equal(n[id].data.properties.maxIterations, 1);
+    assert.equal(n[id].data.properties.onLimit, 'stop-with-warning');
+  }
+  // the two loop boxes do not overlap, and the node after them lies to the right of both
+  assert.ok(n.L1.position.x + n.L1.width <= n.L2.position.x);
+  assert.ok(n.L2.position.x + n.L2.width <= n.after.position.x);
 });
 
 test('the nothing-to-run scenarios run at maxIterations 10,000 and the failing ones are built as described', () => {
@@ -173,6 +216,24 @@ test('the shared-thread scenario: a thread-holding one-call loop and a cheap loo
   assert.equal(n.L.data.properties.condition, 'vars["anomalyDetectorZScoreNode_score.executionStatus"] == "SUCCESS"');
   assert.deepEqual(cheap.edges.map((e) => `${e.source}>${e.target}`), ['seed>score', 'score>after']);
   assert.equal(byId(cheapLimitLoop(base, 200)).L.data.properties.maxIterations, 200);
+});
+
+test('the seed-variable loop reads a flow variable only seed sets, before the first iteration, and has the nodes and edges of the cheap loop', () => {
+  const wf = seedVariableLoop(base);
+  const n = byId(wf);
+  const cheap = cheapLimitLoop(base, 1);
+  assert.equal(n.L.type, 'Loop');
+  assert.equal(n.score.parentId, 'L');
+  assert.equal(n.after.parentId, undefined);
+  assert.equal(n.L.data.properties.check, 'before');
+  assert.equal(n.L.data.properties.maxIterations, 1);
+  assert.equal(n.L.data.properties.onLimit, 'stop-with-warning');
+  assert.equal(n.L.data.properties.condition, 'vars["createTableNode_seed.executionStatus"] == "SUCCESS"');
+  assert.deepEqual(conditionVariableNames(n.L.data.properties.condition), ['createTableNode_seed.executionStatus']);
+  // the same node ids, parents and edges as the cheap loop: a stored seed output of one is a valid cached output of the other
+  assert.deepEqual(wf.nodes.map((node) => [node.id, node.parentId]), cheap.nodes.map((node) => [node.id, node.parentId]));
+  assert.deepEqual(wf.edges.map((e) => `${e.source}>${e.target}`), cheap.edges.map((e) => `${e.source}>${e.target}`));
+  assert.deepEqual(n.seed.data.properties, byId(cheap).seed.data.properties);
 });
 
 test('the self-starving run: one more check: before one-call loop than there are evaluation threads, all fed by seed', () => {

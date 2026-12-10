@@ -20,8 +20,8 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-API_SUITES=(workflow runs schedules node-explorer data node-run-folders credentials loops cluster-manager)
-UI_SUITES=(loops loops-dialog canvas-theia-theme schedule-groups node-docs terminate-status)
+API_SUITES=(workflow workflow-partial runs schedules node-explorer data node-run-folders credentials loops cluster-manager)
+UI_SUITES=(loops loops-dialog canvas-theia-theme schedule-groups node-docs terminate-status partial-run-status partial-run-editor node-availability)
 LOAD_PROFILES=${LOAD_PROFILES:-throughput stress spike soak}
 
 LOG_DIR=${FULL_LOG_DIR:-reports/full-$(date +%Y%m%d-%H%M%S)}
@@ -65,7 +65,8 @@ run() {
   selected "$name" || return 0
   local log="$LOG_DIR/${name//\//_}.log" start=$SECONDS rc
   echo "=== $name"
-  "$@" >"$log" 2>&1
+  # ONLY picks suites here; the browser suites would read it as a scenario filter and refuse the suite name.
+  env -u ONLY "$@" >"$log" 2>&1
   rc=$?
   local took=$((SECONDS - start)) verdict note=""
   if [ $rc -ne 0 ]; then

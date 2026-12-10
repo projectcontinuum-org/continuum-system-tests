@@ -40,7 +40,7 @@ tenancy:
 	./run.sh tenancy
 
 # Every suite under suites/api/, one after another. Stops at the first failing suite.
-API_SUITES = workflow runs schedules node-explorer data node-run-folders credentials loops
+API_SUITES = workflow workflow-partial runs schedules node-explorer data node-run-folders credentials loops
 api:
 	@set -e; for s in $(API_SUITES); do echo "=== api/$$s"; ./run.sh suites/api/$$s.js --quiet; done
 
@@ -80,7 +80,7 @@ noisy:
 	./run.sh noisy
 
 # Browser suites under suites/ui/ (Puppeteer, plain Node), one after another; every suite runs and the target fails if any
-# failed. A full run takes about 40 minutes. These targets never start or change the docker-compose stack: bring it up first with
+# failed. A full run takes about 44 minutes. These targets never start or change the docker-compose stack: bring it up first with
 # `make up` plus the compose workbench and nginx (`docker compose -f docker/docker-compose.yml --env-file docker/.env up -d
 # continuum-workbench nginx`, image built from the changes under test). They test the compose nginx at WORKBENCH_URL=http://127.0.0.1:3002
 # (it already forwards /api-server, /credentials-manager and the /mqtt WebSocket, so no extra proxy is needed) and stop at once when it is
@@ -89,7 +89,7 @@ noisy:
 # docker/example-workflows/.ui-test-tmp, which the compose workbench mounts.
 # Other env: SHOT_DIR (screenshots), PUPPETEER_PATH. Node must be on PATH. ONLY=<scenario>[,<scenario>] selects scenarios of ONE suite,
 # so it is refused here; use `ONLY=<scenario> node suites/ui/<suite>.mjs`. The suites do not need `make test-workflows`.
-UI_SUITES = loops loops-dialog canvas-theia-theme schedule-groups node-docs terminate-status
+UI_SUITES = loops loops-dialog canvas-theia-theme schedule-groups node-docs terminate-status partial-run-status partial-run-editor node-availability
 UI_ENV = WORKBENCH_URL=$${WORKBENCH_URL:-http://127.0.0.1:3002} PASSTHROUGH=$${PASSTHROUGH:-1}
 UI_GUARD = case "$${WORKBENCH_URL:-http://127.0.0.1:3002}" in http://127.0.0.1:3002|http://localhost:3002) ;; *) \
 	[ "$$ALLOW_HOST_WORKBENCH" = true ] || { echo "WORKBENCH_URL=$$WORKBENCH_URL is not the compose nginx (http://127.0.0.1:3002); set ALLOW_HOST_WORKBENCH=true to test a host workbench" >&2; exit 2; };; esac; \

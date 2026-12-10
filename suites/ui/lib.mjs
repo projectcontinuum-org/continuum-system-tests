@@ -49,8 +49,11 @@ const sessionErrors = [];
  * collected in `errs` and in the scenario's error check. `allow` lists patterns for errors this browser provokes on purpose.
  * `height` is the viewport height in css px: the Workflow Runs tree renders only the rows in view, so scenarios that count rows
  * in a long tree ask for a tall viewport.
+ * `intercept(req, url)` (optional) sees every request first and returns true once it has answered, continued or aborted that request itself; a scenario
+ * uses it to control or delay what the platform answers. Another `page.on('request')` listener must not answer requests: the page is in request
+ * interception mode, and a second answer for the same request throws.
  */
-export async function launch({ allow = [], height = 1000 } = {}) {
+export async function launch({ allow = [], height = 1000, intercept } = {}) {
   const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'], defaultViewport: { width: 1700, height } });
   const page = await browser.newPage();
   const errs = [];
@@ -71,6 +74,7 @@ export async function launch({ allow = [], height = 1000 } = {}) {
   await page.setRequestInterception(true);
   page.on('request', async (req) => {
     const u = new URL(req.url());
+    if (intercept && await intercept(req, u)) return;
     if (flags.failValidate && u.pathname.startsWith('/api-server/') && /validat/i.test(u.pathname)) {
       return req.respond({ status: 503, body: 'unavailable' });
     }
@@ -201,8 +205,25 @@ export function removeWorkspace(dir) {
   try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { console.warn(`could not remove ${dir}: ${e.message}`); }
 }
 
+/** Open `file` (a file at the workspace root) from the Explorer tree. A fast click does not select the row, so move, press and release slowly. */
+async function openFromExplorer(page, file) {
+  await page.keyboard.press('Escape'); await sleep(500);
+  await page.evaluate(() => { [...document.querySelectorAll('button')].find((x) => x.innerText.includes('Yes, I trust'))?.click(); });
+  await openSideTab(page, 'Explorer').catch(() => page.mouse.click(23, 55));
+  const listed = await waitFor(() => page.evaluate((f) => !![...document.querySelectorAll('.theia-TreeNode')].find((e) => e.innerText.trim() === f), file), 30000, 500);
+  if (!listed) throw new Error(`"${file}" is not listed in the Explorer`);
+  const h = await page.evaluateHandle((f) => [...document.querySelectorAll('.theia-TreeNode')].find((e) => e.innerText.trim() === f), file);
+  const bx = await h.asElement().boundingBox();
+  await page.mouse.move(bx.x + 40, bx.y + bx.height / 2);
+  await sleep(500);
+  await page.mouse.down(); await sleep(80); await page.mouse.up();
+  await sleep(1000);
+  await page.keyboard.press('Enter');
+  await sleep(1500);
+}
+
 /** Open the workspace folder, trust it, and open `file` (Ctrl+P) until the React Flow canvas shows. */
-export async function openWorkflow(page, dir, file) {
+export async function openWorkflow(page, dir, file, { settle = 2500 } = {}) {
   await page.goto(WORKBENCH_URL + '/#' + workbenchPath(dir), { waitUntil: 'networkidle2', timeout: 90000 });
   await sleep(6000);
   await page.evaluate(() => { [...document.querySelectorAll('button')].find((x) => x.innerText.includes('Yes, I trust'))?.click(); });
@@ -213,11 +234,13 @@ export async function openWorkflow(page, dir, file) {
   await sleep(1200);
   await page.keyboard.press('Enter');
   try {
-    await page.waitForSelector('.react-flow', { timeout: 40000 });
+    // Quick open lists nothing for the git-ignored .ui-test-tmp folder on a workbench running on the host: fall back to the Explorer.
+    const quick = await page.waitForSelector('.react-flow', { timeout: 15000 }).then(() => true, () => false);
+    if (!quick) { await openFromExplorer(page, file); await page.waitForSelector('.react-flow', { timeout: 40000 }); }
   } catch (cause) {
     throw new Error(`"${file}" did not open in the workbench at ${WORKBENCH_URL} (workspace ${workbenchPath(dir)}). The suites write their workflows to docker/example-workflows/.ui-test-tmp, which the workbench must see as ${WORKBENCH_WORKSPACE_ROOT}: a Docker workbench mounts that folder there; a workbench on the host needs WORKBENCH_WORKSPACE_ROOT=<absolute path of docker/example-workflows> (see the README, "Browser (UI) suites"). Cause: ${cause.message}`);
   }
-  await sleep(2500);
+  if (settle) await sleep(settle);
 }
 
 /** Open the Node Explorer (right side bar) and expand "Flow Control". */
@@ -273,11 +296,16 @@ export async function saveWorkflow(page) {
   await sleep(2000);
 }
 
-/** Read the saved .cwf, waiting up to 8s for `pred` to hold. */
+/** The editor saves `{nodeToOutputsMap, workflow}`; older files and fixtures are the bare workflow. */
+export function unwrapCwf(doc) {
+  return doc && typeof doc === 'object' && !doc.nodes && doc.workflow && typeof doc.workflow === 'object' ? doc.workflow : doc;
+}
+
+/** Read a saved .cwf as a bare workflow, waiting up to 8s for `pred` to hold. */
 export async function readCwf(file, pred = () => true) {
   let last;
   for (let i = 0; i < 40; i++) {
-    try { last = JSON.parse(fs.readFileSync(file, 'utf8')); if (pred(last)) return last; } catch { /* partial write */ }
+    try { last = unwrapCwf(JSON.parse(fs.readFileSync(file, 'utf8'))); if (pred(last)) return last; } catch { /* partial write */ }
     await sleep(200);
   }
   return last;
