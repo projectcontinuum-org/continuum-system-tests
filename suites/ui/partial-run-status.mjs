@@ -368,7 +368,7 @@ function notRequestedProblems(snap, ids, { loop = false } = {}) {
   for (const id of ids) {
     const m = snap.nodes[id];
     if (!m) { for (const k of Object.keys(p)) p[k].push(`${id}: not on the canvas`); continue; }
-    // Plain look since round 13 (ExecutionStatusPresentation.displayedNodeStatus): NOT_REQUESTED shows no status at all, like a configured node.
+    // Plain look (ExecutionStatusPresentation.displayedNodeStatus): NOT_REQUESTED shows no status at all, like a configured node.
     if (m.caption || m.text.includes(LABEL) || OTHER_LABELS.test(m.text)) p.label.push(`${id}: caption "${m.caption?.text}", node text "${m.text}"`);
     if (m.status !== null && m.status !== 'configured') p.cls.push(`${id}: status class ${m.status} (want none or configured)`);
     if (m.status === 'not_requested') p.colour.push(`${id}: still carries node-status--not_requested`);

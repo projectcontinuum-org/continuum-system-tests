@@ -241,7 +241,7 @@ async function startClean(page) {
 /** The last partial-run request the editor sent after `count` earlier posts. */
 const lastPartial = (ctx) => partialPosts(ctx).at(-1)?.body;
 const AC = (n, name, ok, detail) => record(`check-${n}`, name, !!ok, detail);
-/** A node the run did not request shows NO status (the plain look since round 13): nodeState exists and carries no node-status class. */
+/** A node the run did not request shows NO status (the plain look): nodeState exists and carries no node-status class. */
 const plainNode = (s) => !!s && (s.status === null || s.status === undefined || s.status === 'configured');
 const evidence = (ctx, name) => shot(ctx.page, `partial-editor-${name}`);
 
@@ -437,7 +437,7 @@ async function stale() {
     // edit seed's property via dialog
     const sb = await nodeBox(page, 'seed');
     await page.mouse.click(sb.cx, sb.cy, { count: 2 }); await sleep(1800);
-    // seed holds a result: its settings are read-only (notice, Save disabled) until it is reset (round 13).
+    // seed holds a result: its settings are read-only (notice, Save disabled) until it is reset.
     const ro = await page.evaluate(() => ({
       notice: !!document.querySelector('[data-testid="node-dialog-readonly-notice"]'),
       reset: !!document.querySelector('[data-testid="node-dialog-reset-button"]'),
@@ -580,7 +580,7 @@ async function warning() {
     const req = partialPosts(ctx).at(-1)?.body;
     await evidence(ctx, 'warning-after');
     AC(21, 'Play below the warning loop is sent (not refused client-side)', ctx.posts.length === n0 + 1 && req?.targetNodeId === 'after', t.at(-1) ?? '');
-    AC(21, 'a fully cached loop in front of the target is reused (round 12): the request carries seed and the loop member score, nothing of after', !!req && ['seed', 'score'].every((k) => k in req.nodeToOutputsMap) && !('after' in req.nodeToOutputsMap), JSON.stringify(Object.keys(req?.nodeToOutputsMap ?? {})));
+    AC(21, 'a fully cached loop in front of the target is reused: the request carries seed and the loop member score, nothing of after', !!req && ['seed', 'score'].every((k) => k in req.nodeToOutputsMap) && !('after' in req.nodeToOutputsMap), JSON.stringify(Object.keys(req?.nodeToOutputsMap ?? {})));
     AC(21, 'the platform accepted it (no 400 toast)', !t.some((x) => /Could not start the partial run|Invalid workflow/.test(x)), t.at(-1) ?? '');
     await waitUnlocked(ctx);
     AC(21, 'after ends Success', (await nodeState(page, 'after'))?.status === 'success', JSON.stringify(await nodeState(page, 'after')));
@@ -967,7 +967,7 @@ async function editViaDialog(ctx, id, text) {
   const b = await nodeBox(page, id);
   await page.mouse.click(b.cx, b.cy, { count: 2 }); await sleep(1800);
   let how = 'no editable input in the dialog';
-  // A node holding a result is read-only until reset (round 13): use the dialog's own Reset first (it also clears everything downstream).
+  // A node holding a result is read-only until reset: use the dialog's own Reset first (it also clears everything downstream).
   const resetBtn = await page.$('[data-testid="node-dialog-reset-button"]');
   if (resetBtn) { await resetBtn.click(); await sleep(800); }
   const input = await page.$('.MuiDialog-root input[type="text"], .MuiDialog-root input[type="number"], .MuiDialog-root textarea');
@@ -1048,7 +1048,14 @@ async function failed() {
 // ------------------------------------------------------------------------------------------------ merged canvas, loop in front, display during a run
 const has = (page, kind, id) => exists(page, testId(`node-${kind}-button-${id}`));
 /** Status class, Reset, Play and View outputs of nodes, read without hovering (the buttons are in the DOM when hidden). */
-const snap = async (page, ids) => Object.fromEntries(await Promise.all(ids.map(async (i) => [i, { st: (await nodeState(page, i))?.status ?? null, reset: await has(page, 'reset', i), outputs: await has(page, 'outputs', i) }])));
+// One page.evaluate reads status, Reset and View outputs of every node in the same tick: separate reads let a fast node go busy -> success between them
+// and the sample then showed "busy with outputs" that never existed on screen.
+const snap = (page, ids) => page.evaluate((list) => Object.fromEntries(list.map((i) => {
+  const el = document.querySelector(`.react-flow__node[data-id="${i}"]`);
+  const body = el?.querySelector('.node-body') ?? el;
+  const cls = body ? [...body.classList].find((c) => c.startsWith('node-status--')) : null;
+  return [i, { st: cls ? cls.replace('node-status--', '') : null, reset: !!document.querySelector(`[data-testid="node-reset-button-${i}"]`), outputs: !!document.querySelector(`[data-testid="node-outputs-button-${i}"]`) }];
+})), ids);
 const keep = (o) => o.st !== null && o.reset && o.outputs; // a node with a visible result
 const none = (o) => (o.st === null || o.st === 'not_requested') && !o.reset && !o.outputs; // a node showing no result (it may read "Not requested")
 
@@ -1136,7 +1143,7 @@ async function loopfront() {
     }
     await waitUnlocked(ctx);
     const keys2 = Object.keys(partialPosts(ctx)[n0]?.body?.nodeToOutputsMap ?? {});
-    AC(15, 'Play below again: the loop is fully cached, so it is reused (round 12): the request carries its members and after, not below', partialPosts(ctx).length === n0 + 1 && ['seed', 'score', 'second', 'after'].every((k) => keys2.includes(k)) && !keys2.includes('below'), keys2.join(',') || '(empty)');
+    AC(15, 'Play below again: the loop is fully cached, so it is reused: the request carries its members and after, not below', partialPosts(ctx).length === n0 + 1 && ['seed', 'score', 'second', 'after'].every((k) => keys2.includes(k)) && !keys2.includes('below'), keys2.join(',') || '(empty)');
     AC(11, 'the untouched side branch (side) and seed keep their outputs during the whole run (no flicker)', outs.side.size === 1 && outs.side.has(true) && outs.seed.size === 1 && outs.seed.has(true), JSON.stringify({ side: [...outs.side], seed: [...outs.seed] }));
     AC(11, 'after (reused cache entry, not executed again) keeps its outputs during the whole run', outs.after.size === 1 && outs.after.has(true), JSON.stringify([...outs.after]));
     const end = await snap(page, ids);

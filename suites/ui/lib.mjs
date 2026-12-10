@@ -49,8 +49,11 @@ const sessionErrors = [];
  * collected in `errs` and in the scenario's error check. `allow` lists patterns for errors this browser provokes on purpose.
  * `height` is the viewport height in css px: the Workflow Runs tree renders only the rows in view, so scenarios that count rows
  * in a long tree ask for a tall viewport.
+ * `intercept(req, url)` (optional) sees every request first and returns true once it has answered, continued or aborted that request itself; a scenario
+ * uses it to control or delay what the platform answers. Another `page.on('request')` listener must not answer requests: the page is in request
+ * interception mode, and a second answer for the same request throws.
  */
-export async function launch({ allow = [], height = 1000 } = {}) {
+export async function launch({ allow = [], height = 1000, intercept } = {}) {
   const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'], defaultViewport: { width: 1700, height } });
   const page = await browser.newPage();
   const errs = [];
@@ -71,6 +74,7 @@ export async function launch({ allow = [], height = 1000 } = {}) {
   await page.setRequestInterception(true);
   page.on('request', async (req) => {
     const u = new URL(req.url());
+    if (intercept && await intercept(req, u)) return;
     if (flags.failValidate && u.pathname.startsWith('/api-server/') && /validat/i.test(u.pathname)) {
       return req.respond({ status: 503, body: 'unavailable' });
     }
@@ -219,7 +223,7 @@ async function openFromExplorer(page, file) {
 }
 
 /** Open the workspace folder, trust it, and open `file` (Ctrl+P) until the React Flow canvas shows. */
-export async function openWorkflow(page, dir, file) {
+export async function openWorkflow(page, dir, file, { settle = 2500 } = {}) {
   await page.goto(WORKBENCH_URL + '/#' + workbenchPath(dir), { waitUntil: 'networkidle2', timeout: 90000 });
   await sleep(6000);
   await page.evaluate(() => { [...document.querySelectorAll('button')].find((x) => x.innerText.includes('Yes, I trust'))?.click(); });
@@ -236,7 +240,7 @@ export async function openWorkflow(page, dir, file) {
   } catch (cause) {
     throw new Error(`"${file}" did not open in the workbench at ${WORKBENCH_URL} (workspace ${workbenchPath(dir)}). The suites write their workflows to docker/example-workflows/.ui-test-tmp, which the workbench must see as ${WORKBENCH_WORKSPACE_ROOT}: a Docker workbench mounts that folder there; a workbench on the host needs WORKBENCH_WORKSPACE_ROOT=<absolute path of docker/example-workflows> (see the README, "Browser (UI) suites"). Cause: ${cause.message}`);
   }
-  await sleep(2500);
+  if (settle) await sleep(settle);
 }
 
 /** Open the Node Explorer (right side bar) and expand "Flow Control". */
