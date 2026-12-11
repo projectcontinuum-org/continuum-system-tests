@@ -61,6 +61,7 @@ export default function (d) {
   oneNodeChecks(t, o, d);
   loopChecks(t, o, d);
   retryChecks(t, d);
+  noValueChecks(t, d);
 }
 
 /** Every stored reference of `record` with its execution folder (undefined when it has none or a malformed one). */
@@ -184,5 +185,34 @@ function retryChecks(t, d) {
     'attempt 1 and attempt 2 saw valid execution folder names': () => isExecutionFolderName(first) && isExecutionFolderName(second),
     'the retried attempt got a different execution folder than attempt 1': () => !!first && !!second && first !== second,
     'the stored reference names the folder of attempt 2 (the one that succeeded)': () => !!entry && entry.folder === second,
+  });
+}
+
+// A Kotlin Script whose script ends in a declaration has no value: the node must not fail, the run is FINISHED and the
+// result cell is empty (it used to fail the run).
+function noValueChecks(t, d) {
+  if (!d.kotlinScript) {
+    console.warn(`SKIP: ${KOTLIN_SCRIPT_NODE_MODEL} is not registered: the no-value script check does not run`);
+    return;
+  }
+  const seed = workflowNode({ id: 'seed', template: templates.CreateTableNodeModel, properties: { jsonArrayString: '[{"value": 1}, {"value": 2}]' } });
+  const quiet = workflowNode({ id: 'quiet', template: d.kotlinScript, properties: { script: 'val unused = 1' }, x: 300 });
+  const model = workflowOf({ runId: d.runId, tenant: d.owner, label: 'folders-no-value', nodes: [seed, quiet], edges: [edge('seed', 'data', 'quiet', 'data')] });
+  const startedAt = Date.now();
+  const res = t.post(cfg.apiServer, '/api/v1/workflow', model, { endpoint: 'folders_novalue_start' });
+  const workflowId = res.status === 200 ? (safeJson(res.body) || {}).workflowId : undefined;
+  check(res, { 'the no-value script run starts (200)': () => !!workflowId });
+  if (!workflowId) {
+    return;
+  }
+  const record = finalRecord(t, workflowId, startedAt, 2);
+  const entry = foldersOf(record).find((e) => e.nodeId === 'quiet' && e.outputId === 'data');
+  const page = entry ? safeJson(readable(t, workflowId, entry).body) || {} : {};
+  const rows = page.data || [];
+  const results = rows.map((row) => row.find((c) => c.name === 'script_result'));
+  check(record, {
+    'a Kotlin Script that returns no value: the run is FINISHED': (r) => r.status === 'FINISHED',
+    'a Kotlin Script that returns no value: the node stores its output': () => !!entry && page.totalElements === 2,
+    'a Kotlin Script that returns no value: the script_result cell is empty': () => results.length >= 1 && results.every((c) => !!c && (c.value === '' || encoding.b64decode(c.value, 'std', 's') === '')),
   });
 }

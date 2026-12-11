@@ -279,7 +279,8 @@ services:
     networks:
       - temporal-network
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
+      # eclipse-temurin:25-jre has bash but neither curl nor wget: GET /actuator/health over /dev/tcp (503 when DOWN)
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q 'HTTP/1.[01] 200' <&3"]
       interval: 10s
       timeout: 5s
       retries: 15
@@ -346,7 +347,8 @@ services:
     networks:
       - temporal-network
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
+      # eclipse-temurin:25-jre has bash but neither curl nor wget: GET /actuator/health over /dev/tcp (503 when DOWN)
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q 'HTTP/1.[01] 200' <&3"]
       interval: 10s
       timeout: 5s
       retries: 15
