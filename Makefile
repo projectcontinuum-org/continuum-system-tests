@@ -40,7 +40,7 @@ tenancy:
 	./run.sh tenancy
 
 # Every suite under suites/api/, one after another. Stops at the first failing suite.
-API_SUITES = workflow workflow-partial runs schedules node-explorer data node-run-folders credentials loops
+API_SUITES = workflow workflow-partial runs schedules node-explorer data node-run-folders credentials loops forwarded-prefix
 api:
 	@set -e; for s in $(API_SUITES); do echo "=== api/$$s"; ./run.sh suites/api/$$s.js --quiet; done
 
