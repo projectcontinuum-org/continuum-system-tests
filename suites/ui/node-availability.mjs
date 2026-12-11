@@ -1042,6 +1042,34 @@ async function selected() {
   } catch (e) { await shot(loop.page, 'node-availability-selected-loop-failure').catch(() => undefined); throw e; } finally { await close(loop); }
 }
 
+/**
+ * Theia saves a dirty editor on its own after about a second (files.autoSave defaults to afterDelay in the browser), and the editor
+ * marks a freshly opened file dirty. Scenarios that check what is on disk, or that the document is modified, switch it off for their
+ * run. The preference lives in the workbench's user settings, so it is put back (unset) afterwards for the other suites.
+ */
+async function setAutoSave(value) {
+  const { browser, page } = await launch({});
+  try {
+    await page.goto(process.env.WORKBENCH_URL ?? 'http://127.0.0.1:3002', { waitUntil: 'networkidle2', timeout: 90000 });
+    await waitFor(() => page.evaluate(() => !!window.theia?.container), 30000, 300);
+    await sleep(3000);
+    return await page.evaluate(async (v) => {
+      const container = window.theia.container;
+      const keys = [];
+      container._bindingDictionary.traverse((key) => keys.push(key));
+      const key = keys.find((k) => typeof k === 'symbol' && k.description === 'PreferenceService');
+      if (!key) return 'no PreferenceService';
+      const preferences = container.get(key);
+      await preferences.set('files.autoSave', v, 1);
+      return String(preferences.get('files.autoSave'));
+    }, value);
+  } finally { await browser.close().catch(() => {}); }
+}
+const withoutAutoSave = (scenario) => async () => {
+  await setAutoSave('off');
+  try { await scenario(); } finally { await setAutoSave(undefined).catch(() => {}); }
+};
+
 await runScenarios('node-availability', [
   { name: 'banner', run: banner },
   { name: 'icons', run: icons },
@@ -1050,8 +1078,8 @@ await runScenarios('node-availability', [
   { name: 'unreachable', run: unreachable },
   { name: 'guard', run: guard },
   { name: 'badid', run: badid },
-  { name: 'schema', run: schema },
-  { name: 'open', run: open },
+  { name: 'schema', run: withoutAutoSave(schema) },
+  { name: 'open', run: withoutAutoSave(open) },
   { name: 'queue', run: queue },
   { name: 'runjoin', run: runjoin },
   { name: 'tabclose', run: tabclose },
