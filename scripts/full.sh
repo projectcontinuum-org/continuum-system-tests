@@ -89,7 +89,7 @@ skip() { # $1 = name, $2 = reason
 # --- preflight: the stack must be up; nothing is started here ------------------------------------------------------
 preflight_ok=true
 need_stack=false
-for n in smoke tenancy registry-ttl load/noisy "${API_SUITES[@]/#/api/}" "${UI_SUITES[@]/#/ui/}" ui/node-outputs; do selected "$n" && need_stack=true; done
+for n in smoke tenancy registry-ttl protobuf-runtime load/noisy "${API_SUITES[@]/#/api/}" "${UI_SUITES[@]/#/ui/}" ui/node-outputs; do selected "$n" && need_stack=true; done
 if $need_stack && ! curl -fsS -o /dev/null "$API_URL/actuator/health" 2>/dev/null; then
   echo "full: the api-server is not reachable at $API_URL. Start the stack first (make up)." >&2
   preflight_ok=false
@@ -119,6 +119,9 @@ run ui/node-outputs node suites/ui/node-outputs.mjs
 
 # --- node registry expiry (stops the feature-base worker for a few minutes, restores it at the end) ---------------
 run registry-ttl ./scripts/registry-ttl.sh
+
+# --- protobuf runtime check: a finished and a cancelled run, then a read-only scan of the container logs ---------
+run protobuf-runtime make protobuf-runtime
 
 # --- load (opt-in: it creates workflows, files and rows that cannot be deleted) --------------------------------
 if [ "${ALLOW_LOAD:-}" = true ]; then
