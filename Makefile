@@ -1,4 +1,4 @@
-.PHONY: up full full-docker shell-docker build-docker test-workflows ui ui-node-outputs pull down logs ps smoke tenancy api registry-ttl cluster-manager up-cluster-manager down-cluster-manager load noisy test check
+.PHONY: up full full-docker shell-docker build-docker test-workflows ui ui-node-outputs pull down logs ps smoke tenancy api registry-ttl protobuf-runtime cluster-manager up-cluster-manager down-cluster-manager load noisy test check
 
 # Use the `docker compose` plugin when present, otherwise the standalone `docker-compose` binary (for example a
 # Homebrew install where the plugin directory is not registered in ~/.docker/config.json).
@@ -50,6 +50,13 @@ api:
 # built from a platform that has the expiry; the script restores the services when it ends. Needs docker, k6 and node.
 registry-ttl:
 	./scripts/registry-ttl.sh
+
+# Protobuf runtime check (suites/api/protobuf-runtime.js): a worker-served run to FINISHED with stored output and a cancelled
+# run, then a scan of the container logs of the platform services and workers since the suite started for protobuf and linkage
+# errors (scripts/protobuf-logscan.sh; read only). NOT part of `api`: the scan judges whole container logs and k6 cannot read
+# docker logs, so it is its own target (`make full` runs it). The stack must be up (`make up`). Needs docker, k6 and node.
+protobuf-runtime:
+	@since=$$(date -u +%Y-%m-%dT%H:%M:%SZ); ./run.sh suites/api/protobuf-runtime.js --quiet && ./scripts/protobuf-logscan.sh "$$since"
 
 # The cluster-manager is optional and not part of `make up`. This starts it next to the running stack. Without a
 # Kubernetes cluster it still answers validation, 404 and authorize requests (the suite's first tier).
